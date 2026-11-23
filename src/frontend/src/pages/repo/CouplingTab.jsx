@@ -1,10 +1,9 @@
 // Coupling tab: pairs of files that are usually changed in the same commit.
 // A risky file's coupled partners share its risk: changing one means
-// understanding the other.
-//
-// Note: PR #23 adds a fuller CouplingPanel; once it merges, it can replace
-// the table below.
+// understanding the other. Live repos can recompute with a custom window
+// via CouplingPanel (issue #27).
 import { Link } from "react-router";
+import CouplingPanel from "../../components/coupling/CouplingPanel.jsx";
 import { formatPercent } from "../../components/dashboard/format.js";
 import TabSkeleton from "../../components/layout/TabSkeleton.jsx";
 import { useCouplings } from "../../hooks/useCouplings.js";
@@ -15,10 +14,11 @@ import { useRepoReport } from "./useRepoReport.js";
 
 export default function CouplingTab() {
   const { repoId } = useRepoReport();
-  const { status, couplings, loading, error } = useCouplings(repoId);
+  const { status, couplings, loading, error, reload } = useCouplings(repoId);
+  const live = isLiveRepoId(repoId);
 
   let content;
-  if (!isLiveRepoId(repoId)) {
+  if (!live) {
     content = (
       <p className="state-message">
         Sample data has no commit history, so there is no coupling to show. Pick
@@ -42,17 +42,10 @@ export default function CouplingTab() {
       </p>
     );
   } else if (status === "pending") {
-    content = (
-      <p className="state-message" aria-live="polite">
-        Working out which files change together. This updates by itself when it's done.
-      </p>
-    );
+    // CouplingPanel already shows pending status above the table.
+    content = null;
   } else if (status === "failed") {
-    content = (
-      <p className="state-message state-message--error" role="alert">
-        Could not determine file coupling for this repository.
-      </p>
-    );
+    content = null;
   } else if (couplings.length === 0) {
     content = (
       <p className="state-message">
@@ -69,9 +62,18 @@ export default function CouplingTab() {
         <h2 id="coupling-title" className="dashboard__title">Files that change together</h2>
         <p className="dashboard__subtitle">
           Pairs of files usually changed in the same commit. Coupling is the share
-          of the busier file's commits that also touched the other one.
+          of the busier file&apos;s commits that also touched the other one.
         </p>
       </header>
+
+      {live && (
+        <CouplingPanel
+          repoId={repoId}
+          status={status}
+          onRecomputed={reload}
+        />
+      )}
+
       {content}
     </section>
   );
