@@ -9,8 +9,8 @@ const API_URL = "http://localhost:8000";
 export default defineConfig({
   plugins: [react()],
   server: {
-    // Forward /api requests to the backend, so the browser talks to one origin
-    // (no CORS setup needed, and the login session cookie is sent normally).
+    // Forward /api (and POST /repos) to the backend so the browser talks to
+    // one origin in dev (no CORS setup needed).
     proxy: {
       "/api": API_URL,
       // Repo ingestion (POST /repos) isn't under /api yet. Matched exactly
