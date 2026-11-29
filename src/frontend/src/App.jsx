@@ -19,10 +19,13 @@ import RepoRoute from "./pages/repo/RepoLayout.jsx";
 import { useCurrentUser } from "./hooks/useCurrentUser.js";
 import { useLiveRepos } from "./hooks/useLiveRepos.js";
 import { REPOSITORIES_PATH, SCORING_PATH, repoPath } from "./routes.js";
+import {
+  addToPortfolioSelection,
+  reconcilePortfolioSelection,
+  removeFromPortfolioSelection,
+  setPortfolioSelection,
+} from "./services/portfolioSelection.js";
 import { isLiveRepoId, removeRepo } from "./services/riskApi.js";
-
-// Shown when the backend has no ingested repos (or isn't running).
-const FALLBACK_REPO_ID = "cortex";
 
 export default function App() {
   const navigate = useNavigate();
@@ -41,13 +44,19 @@ export default function App() {
   // The open repo's counts for the sidebar, sent up by its RepoLayout.
   const [repoSummary, setRepoSummary] = useState(null);
 
-  // After a repo is ingested: refresh the repo list and open its Overview.
+  // After a repo is ingested: refresh the list, include it in the comparison
+  // set, and stay on Repositories so multi-repo tracking stays primary.
   const handleRepoConnected = async (repoUrl) => {
     const repos = await reloadLiveRepos();
     const connected = repos.find((repo) => repo.url === repoUrl);
     setAnalysisCount((count) => count + 1);
     if (connected) {
-      navigate(repoPath(connected.id));
+      const next = addToPortfolioSelection(
+        connected.id,
+        reconcilePortfolioSelection(repos)
+      );
+      setPortfolioSelection(next);
+      navigate(REPOSITORIES_PATH);
     } else {
       console.warn(`App: ingested ${repoUrl} but it isn't in the repo list`);
     }
@@ -60,7 +69,12 @@ export default function App() {
 
     try {
       await removeRepo(repoId);
-      await reloadLiveRepos();
+      const repos = await reloadLiveRepos();
+      const next = removeFromPortfolioSelection(
+        repoId,
+        reconcilePortfolioSelection(repos)
+      );
+      setPortfolioSelection(next);
       navigate(REPOSITORIES_PATH);
     } catch (err) {
       console.error(`App: removing repo ${repoId} failed`, err);
@@ -85,16 +99,8 @@ export default function App() {
 
       <main className="app__main">
         <Routes>
-          {/* Until the user picks, open the newest live repo, or the fallback
-              sample. While the list loads, wait instead of flashing the sample. */}
-          <Route
-            path="/"
-            element={
-              liveLoading ? null : (
-                <Navigate to={repoPath(liveRepos[0]?.id ?? FALLBACK_REPO_ID)} replace />
-              )
-            }
-          />
+          {/* Multi-repo landing: compare risk across analyzed repositories. */}
+          <Route path="/" element={<Navigate to={REPOSITORIES_PATH} replace />} />
           <Route
             path={REPOSITORIES_PATH}
             element={
