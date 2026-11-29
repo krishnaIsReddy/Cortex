@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.api.deps.auth import get_current_user_optional
+from src.api.deps.auth import get_current_user, get_current_user_optional
 from src.api.schemas.coupling import CouplingsResponse, FileCouplingOut
 from src.db.models.file_coupling import FileCoupling
 from src.db.repositories.risk_repository import get_repo
