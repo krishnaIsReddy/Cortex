@@ -51,7 +51,7 @@ def callback(
         raise HTTPException(status_code=400, detail="Missing authorization code")
 
     try:
-        with httpx.Client(timeout=10, trust_env=False) as client:
+        with httpx.Client(timeout=10) as client:
             token_resp = client.post(
                 GITHUB_TOKEN_URL,
                 headers={"Accept": "application/json"},
