@@ -422,6 +422,106 @@
   color: var(--color-text-muted);
 }
 
+/* ---- Portfolio overview (multi-repo comparison) ---- */
+.portfolio-back {
+  margin: 0 0 var(--space-2);
+}
+
+.portfolio-available {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.portfolio-available__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.portfolio-available__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.portfolio-available__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.portfolio-available__label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  cursor: pointer;
+}
+
+.portfolio-table__sort {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: inherit;
+}
+
+.portfolio-table__sort:hover {
+  color: var(--color-accent);
+}
+
+.portfolio-table__repo {
+  color: var(--color-accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.portfolio-table__repo:hover {
+  text-decoration: underline;
+}
+
+.portfolio-table__worst {
+  max-width: 22rem;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.portfolio-trend {
+  font-variant-numeric: tabular-nums;
+}
+
+.portfolio-trend--rising {
+  color: oklch(0.78 0.14 25);
+  font-weight: 600;
+}
+
+.portfolio-trend--falling {
+  color: oklch(0.78 0.12 150);
+}
+
+.portfolio-trend--stable,
+.portfolio-trend--unknown {
+  color: var(--color-text-muted);
+}
+
+.portfolio-trend__delta {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
 /* ---- Loading, error and empty states ---- */
 .state-message {
   display: flex;

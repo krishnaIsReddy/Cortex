@@ -70,6 +70,16 @@ export function listLiveRepos() {
   return fetchJson("/api/repos");
 }
 
+// Returns a Promise of portfolio overview rows for the given live repo IDs:
+// [{ id, name, url, analyzedAt, fileCount, highRiskFileCount, highRiskShare,
+//    singleOwnerHighRiskCount, highRiskChangedRecentCount, worstFilePath,
+//    worstFileScore, trendDelta, trendDirection }].
+export function getReposOverview(repoIds) {
+  const ids = repoIds.filter(Boolean).join(",");
+  const query = ids ? `?ids=${encodeURIComponent(ids)}` : "";
+  return fetchJson(`/api/repos/overview${query}`);
+}
+
 // Deletes a live repo and its ingested history from the backend.
 // Requires the user to be signed in.
 export function removeRepo(repoId) {

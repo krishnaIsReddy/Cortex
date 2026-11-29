@@ -1,6 +1,7 @@
 """Endpoints that serve ownership risk to the dashboard.
 
   GET    /api/repos                          -> list of ingested repos
+  GET    /api/repos/overview                 -> portfolio risk rows (?ids=...)
   GET    /api/repos/{repo_id}/risk-report    -> repo details + per-file risk
   GET    /api/repos/{repo_id}/file-detail    -> one file's authors + commits (?path=...)
   DELETE /api/repos/{repo_id}                -> remove a repo (signed-in users only)
@@ -19,7 +20,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps.auth import get_current_user
-from src.api.schemas.risk import FileCommitOut, FileDetail, RepoDetails, RepoSummary, RiskReport
+from src.api.schemas.risk import (
+    FileCommitOut,
+    FileDetail,
+    RepoDetails,
+    RepoRiskOverview,
+    RepoSummary,
+    RiskReport,
+)
 from src.db.models.repo import Repo
 from src.db.repositories.risk_repository import (
     count_file_commits,
@@ -30,8 +38,15 @@ from src.db.repositories.risk_repository import (
     get_repo_stats,
     list_repos,
 )
+from src.db.repositories.trend_repository import (
+    get_commits_per_month,
+    get_monthly_contributions,
+    get_monthly_last_changes,
+)
 from src.db.session import get_db
+from src.services.scoring.overview import build_overview_metrics
 from src.services.scoring.ownership import HALF_LIFE_DAYS, normalize_path, score_files
+from src.services.scoring.trend import score_trend
 
 router = APIRouter(prefix="/api/repos", tags=["risk"])
 
@@ -54,10 +69,86 @@ def to_summary(repo: Repo) -> RepoSummary:
     )
 
 
+def _parse_overview_ids(ids: str | None) -> set[uuid.UUID] | None:
+    """Parse a comma-separated list of repo UUIDs. None means "all repos"."""
+    if ids is None or ids.strip() == "":
+        return None
+
+    parsed: set[uuid.UUID] = set()
+    for part in ids.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        try:
+            parsed.add(uuid.UUID(part))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=422, detail=f"Invalid repository id: {part}"
+            ) from exc
+    return parsed
+
+
+async def _repo_overview_row(db: AsyncSession, repo: Repo) -> RepoRiskOverview:
+    """Score one repo's files + trend and return a portfolio table row."""
+    files = score_files(await get_contributions(db, repo.id))
+    trend_points = score_trend(
+        await get_monthly_contributions(db, repo.id, since=None),
+        await get_monthly_last_changes(db, repo.id, since=None),
+        await get_commits_per_month(db, repo.id, since=None),
+    )
+    metrics = build_overview_metrics(files, trend_points)
+    return RepoRiskOverview(
+        id=repo.id,
+        name=repo_display_name(repo.url),
+        url=repo.url,
+        analyzed_at=repo.last_synced_at,
+        file_count=metrics.file_count,
+        high_risk_file_count=metrics.high_risk_file_count,
+        high_risk_share=round(metrics.high_risk_share, 4),
+        single_owner_high_risk_count=metrics.single_owner_high_risk_count,
+        high_risk_changed_recent_count=metrics.high_risk_changed_recent_count,
+        worst_file_path=metrics.worst_file_path,
+        worst_file_score=(
+            None if metrics.worst_file_score is None else round(metrics.worst_file_score, 4)
+        ),
+        trend_delta=(
+            None if metrics.trend_delta is None else round(metrics.trend_delta, 4)
+        ),
+        trend_direction=metrics.trend_direction,
+    )
+
+
 @router.get("", response_model=list[RepoSummary])
 async def get_repos(db: AsyncSession = Depends(get_db)) -> list[RepoSummary]:
     """List every ingested repo, most recently analyzed first."""
     return [to_summary(repo) for repo in await list_repos(db)]
+
+
+@router.get("/overview", response_model=list[RepoRiskOverview])
+async def get_repos_overview(
+    ids: str | None = Query(
+        default=None,
+        description="Comma-separated repo UUIDs to include (default: all).",
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> list[RepoRiskOverview]:
+    """Portfolio rows: high-risk %, counts, single-owner hotspots, and trend.
+
+    Static path registered before /{repo_id}/... so "overview" is not parsed
+    as a UUID. Unknown ids in `ids` are skipped.
+    """
+    wanted = _parse_overview_ids(ids)
+    repos = await list_repos(db)
+    if wanted is not None:
+        repos = [repo for repo in repos if repo.id in wanted]
+
+    rows = [await _repo_overview_row(db, repo) for repo in repos]
+    # Riskiest share first so the table is useful before the UI sorts.
+    rows.sort(
+        key=lambda row: (row.high_risk_share, row.high_risk_file_count),
+        reverse=True,
+    )
+    return rows
 
 
 @router.get("/{repo_id}/risk-report", response_model=RiskReport)

@@ -1,14 +1,20 @@
-// Repositories page: analyze a new repo, and every repo Cortex knows about
-// (analyzed repos from the backend, plus the built-in sample datasets).
+// Repositories page: analyze a new repo, pick which ones to compare, and open
+// any analyzed or sample repository for a full drill-down.
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import "../components/dashboard/dashboard.css";
 import "../components/layout/layout.css";
 import ConnectRepoForm from "../components/auth/ConnectRepoForm.jsx";
+import PortfolioOverview from "../components/dashboard/PortfolioOverview.jsx";
 import { formatRelative } from "../components/dashboard/format.js";
 import Icon from "../components/layout/Icon.jsx";
 import TabSkeleton from "../components/layout/TabSkeleton.jsx";
 import { repoPath } from "../routes.js";
 import { sampleRepoOptions } from "../services/mockData/index.js";
+import {
+  reconcilePortfolioSelection,
+  setPortfolioSelection,
+} from "../services/portfolioSelection.js";
 
 export default function RepositoriesPage({
   user,
@@ -20,13 +26,30 @@ export default function RepositoriesPage({
   onRemove,
   canRemove,
 }) {
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [selectionReady, setSelectionReady] = useState(false);
+
+  // Keep the comparison set in sync with the live list (and localStorage).
+  useEffect(() => {
+    if (liveLoading) return;
+    const next = reconcilePortfolioSelection(liveRepos);
+    setSelectedIds(next);
+    setPortfolioSelection(next);
+    setSelectionReady(true);
+  }, [liveRepos, liveLoading]);
+
+  const handleSelectionChange = (ids) => {
+    setSelectedIds(ids);
+    setPortfolioSelection(ids);
+  };
+
   let liveContent;
   if (liveLoading) {
     liveContent = <TabSkeleton label="Loading repositories" rows={3} />;
   } else if (liveError) {
     liveContent = (
       <p className="state-message state-message--error" role="alert">
-        Could not reach the Cortex API, so analyzed repositories can't be listed.
+        Could not reach the Cortex API, so analyzed repositories can&apos;t be listed.
         The sample data below still works.
       </p>
     );
@@ -74,12 +97,22 @@ export default function RepositoriesPage({
       <header className="page__header">
         <h1 className="page__title">Repositories</h1>
         <p className="page__subtitle">
-          Analyze a GitHub repository to see where knowledge is concentrated in too
-          few people.
+          Analyze GitHub repositories and compare bus-factor risk across the ones
+          you select.
         </p>
       </header>
 
       {!userLoading && <ConnectRepoForm user={user} onConnected={onConnected} />}
+
+      {selectionReady && !liveError && (
+        <section className="page__section" aria-label="Risk comparison">
+          <PortfolioOverview
+            liveRepos={liveRepos}
+            selectedIds={selectedIds}
+            onSelectionChange={handleSelectionChange}
+          />
+        </section>
+      )}
 
       <section className="page__section" aria-labelledby="analyzed-title">
         <h2 id="analyzed-title" className="dashboard__title">Analyzed</h2>
@@ -102,7 +135,7 @@ export default function RepositoriesPage({
 }
 
 // One repository as a card: its owner and name (the link), a detail line,
-// and any action buttons passed as children. The whole card is clickable.
+// and any action buttons passed as children.
 function RepoCard({ name, to, detail, children }) {
   const slash = name.indexOf("/");
   const owner = slash === -1 ? null : name.slice(0, slash);
