@@ -119,8 +119,8 @@ export async function getFileDetail(repoId, path) {
 //   text    - refers to authors by label, e.g. "Author A wrote 92%..."
 //   authors - the real name behind each label: [{ label, name }]
 //   source  - "ai" (written by Gemini) or "template" (plain summary of the numbers)
-//   reason - why the template was used: "not_configured", "rate_limited",
-//            "failed" or "invalid_output"; null for AI summaries
+//   reason  - why the template was used: "not_configured", "misconfigured",
+//            "rate_limited", "failed" or "invalid_output"; null for AI summaries
 // Only for live repos: sample data isn't stored on the backend.
 export function summarizeFile(repoId, path) {
   return fetchJson(`/api/repos/${repoId}/file-summary?path=${encodeURIComponent(path)}`, {

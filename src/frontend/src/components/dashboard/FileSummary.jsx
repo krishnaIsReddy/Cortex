@@ -8,6 +8,7 @@ import { isLiveRepoId, summarizeFile } from "../../services/riskApi.js";
 // Why the backend fell back to a plain summary instead of the AI.
 const FALLBACK_REASONS = {
   not_configured: "AI summaries aren't set up on this server",
+  misconfigured: "AI summaries are misconfigured on this server (see the server log)",
   rate_limited: "the AI service's free limit was reached",
   failed: "the AI service couldn't be reached",
   invalid_output: "the AI's reply couldn't be used",

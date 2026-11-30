@@ -5,6 +5,8 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from src.ai.explainer import DEFAULT_MODEL
+
 ENV_FILE = Path(__file__).resolve().parents[3] / ".env"
 
 
@@ -25,7 +27,7 @@ class Settings(BaseSettings):
     # Google Gemini, for the AI risk summary (src/ai/explainer.py). Without a
     # key, summaries fall back to a plain template of the same numbers.
     gemini_api_key: str | None = None
-    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_model: str = DEFAULT_MODEL
 
     @property
     def github_private_key(self) -> str:

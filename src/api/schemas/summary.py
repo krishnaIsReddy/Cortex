@@ -16,6 +16,6 @@ class FileSummaryOut(CamelModel):
     text: str  # 2-3 sentences; refers to authors by label, e.g. "Author A"
     authors: list[SummaryAuthorOut]  # the name behind every label in `text`
     source: Literal["ai", "template"]  # "template" when Gemini wasn't used
-    # Why the template was used: "not_configured", "rate_limited", "failed",
-    # or "invalid_output". None for AI summaries.
+    # Why the template was used: "not_configured", "misconfigured",
+    # "rate_limited", "failed", or "invalid_output". None for AI summaries.
     reason: str | None

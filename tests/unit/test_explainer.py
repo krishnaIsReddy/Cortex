@@ -3,14 +3,17 @@ import datetime
 
 import httpx
 from google.genai import errors as genai_errors
+from google.genai._gaos.lib import compat_errors as interaction_errors
 
 from src.ai import explainer
 from src.ai.explainer import (
+    GeminiError,
     InvalidSummary,
     SummaryAuthor,
     author_labels,
     build_prompt,
     check_summary,
+    gemini_generator,
     summarize_file,
     template_summary,
 )
@@ -71,11 +74,29 @@ def test_prompt_uses_labels_and_never_names():
     labels = author_labels(ANA_AND_BEN)
     prompt = build_prompt(ANA_AND_BEN, 26, labels, TODAY)
 
-    assert labels == {"Ana Silva": "Author A", "Ben Okafor": "Author B"}
+    assert labels == ["Author A", "Author B"]
     assert "Ana" not in prompt and "Ben" not in prompt and "Silva" not in prompt
     assert "- Author A: current share 92%, all-time share 60%, 20 commits, last commit 8 months ago" in prompt
     assert "Risk score: 0.92 (high)" in prompt
     assert "Last changed: 8 months ago" in prompt
+
+
+def test_authors_with_the_same_display_name_get_separate_labels():
+    # Scoring groups authors by email, so two emails can share a display name.
+    twins = file_with(("Alex", 0.6, 0.6, 1, 28), ("Alex", 0.3, 0.3, 1, 27), ("Sam", 0.1, 0.1, 1, 26))
+
+    labels = author_labels(twins)
+    prompt = build_prompt(twins, 3, labels, TODAY)
+    summary = run(summarize_file(twins, 3, replying("Author A and Author B are both Alex."), today=TODAY))
+
+    assert labels == ["Author A", "Author B", "Author C"]
+    assert "- Author A: current share 60%, all-time share 60%, 1 commit," in prompt
+    assert "- Author B: current share 30%, all-time share 30%, 1 commit," in prompt
+    assert summary.authors == (
+        SummaryAuthor("Author A", "Alex"),
+        SummaryAuthor("Author B", "Alex"),
+        SummaryAuthor("Author C", "Sam"),
+    )
 
 
 def test_prompt_describes_only_the_top_authors():
@@ -122,21 +143,60 @@ def test_no_api_key_uses_the_template():
     assert summary.authors == ANA_AND_BEN_LABELS
 
 
-def test_rate_limit_and_network_errors_use_the_template():
-    rate_limited = genai_errors.ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}})
-    bad_request = genai_errors.ClientError(400, {"error": {"status": "INVALID_ARGUMENT"}})
-    server_error = genai_errors.ServerError(503, {"error": {"status": "UNAVAILABLE"}})
-
+def test_errors_use_the_template_with_the_right_reason():
     cases = [
-        (rate_limited, "rate_limited"),
-        (bad_request, "failed"),
-        (server_error, "failed"),
-        (httpx.ConnectError("no network"), "failed"),
-        (asyncio.TimeoutError(), "failed"),
+        (GeminiError(429, "quota"), "rate_limited"),
+        # Wrong settings: they won't fix themselves, so they're reported apart.
+        (GeminiError(400, "bad request"), "misconfigured"),
+        (GeminiError(401, "unauthenticated"), "misconfigured"),
+        (GeminiError(403, "bad key"), "misconfigured"),
+        (GeminiError(404, "unknown model"), "misconfigured"),
+        (GeminiError(408, "slow"), "failed"),
+        (GeminiError(503, "unavailable"), "failed"),
+        (GeminiError(None, "no network"), "failed"),
     ]
     for error, reason in cases:
         summary = run(summarize_file(ANA_AND_BEN, 26, failing(error), today=TODAY))
         assert (summary.source, summary.reason) == ("template", reason), error
+
+
+REQUEST = httpx.Request("POST", "https://example.invalid/v1/interactions")
+
+
+def sdk_status_error(cls, code):
+    return cls("from the SDK", response=httpx.Response(code, request=REQUEST), body=None)
+
+
+def test_gemini_generator_turns_sdk_errors_into_gemini_errors(monkeypatch):
+    """The Interactions API raises its own error classes (not google.genai.errors);
+    a wrong model name used to slip past the fallback as a raw NotFoundError."""
+    cases = [
+        (sdk_status_error(interaction_errors.NotFoundError, 404), 404),  # e.g. unknown model
+        (sdk_status_error(interaction_errors.PermissionDeniedError, 403), 403),
+        (sdk_status_error(interaction_errors.RateLimitError, 429), 429),
+        (sdk_status_error(interaction_errors.InternalServerError, 500), 500),
+        (interaction_errors.APITimeoutError(request=REQUEST), None),
+        (interaction_errors.APIConnectionError(request=REQUEST), None),
+        (genai_errors.ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}}), 429),
+        (httpx.ConnectError("no network"), None),
+        (asyncio.TimeoutError(), None),
+    ]
+    for error, status_code in cases:
+        class FakeInteractions:
+            async def create(self, **kwargs):
+                raise error
+
+        class FakeClient:
+            class aio:
+                interactions = FakeInteractions()
+
+        monkeypatch.setattr(explainer, "_gemini_client", lambda api_key: FakeClient())
+        try:
+            run(gemini_generator("key", "model")("system", "prompt"))
+        except GeminiError as err:
+            assert err.status_code == status_code, error
+        else:
+            raise AssertionError(f"{error!r} should become a GeminiError")
 
 
 def test_ai_summaries_are_cached_but_templates_are_not():
@@ -148,7 +208,7 @@ def test_ai_summaries_are_cached_but_templates_are_not():
     assert len(calls) == 1 and again.text == "Author A owns it."
 
     other_key = ("repo", "src/other.py", "synced-at", "model")
-    run(summarize_file(ANA_AND_BEN, 26, failing(httpx.ConnectError("down")), cache_key=other_key, today=TODAY))
+    run(summarize_file(ANA_AND_BEN, 26, failing(GeminiError(None, "down")), cache_key=other_key, today=TODAY))
     retried = run(summarize_file(ANA_AND_BEN, 26, replying("Author A owns it.", calls), cache_key=other_key, today=TODAY))
     assert retried.source == "ai"
 
@@ -163,7 +223,7 @@ def test_single_author_template():
 
 
 def test_check_summary_only_looks_at_whole_labels():
-    labels = {"Ana Silva": "Author A"}
+    labels = ["Author A"]
 
     assert check_summary("  Author A's file; Authority is shared.  ", labels) == (
         "Author A's file; Authority is shared."
