@@ -3,7 +3,8 @@
 // kinds of repos:
 //   - Live repos, ingested by the backend. Their IDs are UUIDs from the API.
 //   - Sample datasets (services/mockData/), identified by short names like "cortex".
-import { sampleReports } from "./mockData/index.js";
+import { SAMPLE_HALF_LIFE_DAYS, sampleReports } from "./mockData/index.js";
+import { sampleTrends } from "./mockData/trends.js";
 
 // Fake network delay for sample data so the loading state is visible.
 const MOCK_DELAY_MS = 500;
@@ -43,6 +44,8 @@ async function fetchJson(url, options) {
   return response.json();
 }
 
+// Returns a Promise of the risk report for a repo: { repo, files }.
+// See mockData/index.js for the fields of each part. `files` is unsorted.
 // Cleans up a pasted repo URL so the same repo always gets the same URL:
 // trims spaces, and removes a trailing "/" or ".git".
 // e.g. " https://github.com/owner/repo.git/ " -> "https://github.com/owner/repo"
@@ -50,14 +53,18 @@ export function normalizeRepoUrl(url) {
   return url.trim().replace(/\/+$/, "").replace(/\.git$/, "");
 }
 
-// Asks the backend to clone and ingest a public GitHub repo. Requires the user
-// to be signed in. Slow for big repos: the request lasts until ingestion ends.
-// Returns a Promise of { status, url }.
-export function ingestRepo(url) {
+// Asks the backend to clone and ingest a public GitHub repo. No session needed
+// for public repos. Slow for big repos: the request lasts until ingestion ends.
+// Optional coupling window: { maxCommits, since } (ISO string or null).
+// Returns a Promise of { status, url, repoId, couplingStatus }.
+export function ingestRepo(url, { maxCommits, since } = {}) {
+  const body = { url };
+  if (maxCommits !== undefined) body.max_commits = maxCommits;
+  if (since !== undefined) body.since = since;
   return fetchJson("/repos", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ url }),
+    body: JSON.stringify(body),
   });
 }
 
@@ -67,13 +74,23 @@ export function listLiveRepos() {
   return fetchJson("/api/repos");
 }
 
+// Returns a Promise of portfolio overview rows for the given live repo IDs:
+// [{ id, name, url, analyzedAt, fileCount, highRiskFileCount, highRiskShare,
+//    singleOwnerHighRiskCount, highRiskChangedRecentCount, worstFilePath,
+//    worstFileScore, trendDelta, trendDirection }].
+export function getReposOverview(repoIds) {
+  const ids = repoIds.filter(Boolean).join(",");
+  const query = ids ? `?ids=${encodeURIComponent(ids)}` : "";
+  return fetchJson(`/api/repos/overview${query}`);
+}
+
 // Deletes a live repo and its ingested history from the backend.
 // Requires the user to be signed in.
 export function removeRepo(repoId) {
   return fetchJson(`/api/repos/${repoId}`, { method: "DELETE" });
 }
 
-// Returns a Promise of the risk report for a repo: { repo, files }.
+// Returns a Promise of the risk report for a repo: { repo, halfLifeDays, files }.
 // See mockData/index.js for the fields of each part.
 // Rejects with an Error if there is no report for the repo.
 export async function getRiskReport(repoId) {
@@ -89,5 +106,74 @@ export async function getRiskReport(repoId) {
   }
 
   // Return copies so callers can sort/modify them without changing the mock data.
-  return { repo: { ...report.repo }, files: [...report.files] };
+  return { repo: { ...report.repo }, halfLifeDays: SAMPLE_HALF_LIFE_DAYS, files: [...report.files] };
+}
+
+// Returns a Promise of one file's drill-down: the file's risk fields (as in
+// the report) plus { halfLifeDays, commitCount, commits }. `commits` holds the
+// newest commits that changed the file:
+//   [{ sha, authorName, committedAt, summary, changeType, linesAdded, linesRemoved }]
+// Sample data has no commit history, so its `commits` is empty.
+export async function getFileDetail(repoId, path) {
+  if (isLiveRepoId(repoId)) {
+    return fetchJson(`/api/repos/${repoId}/file-detail?path=${encodeURIComponent(path)}`);
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, MOCK_DELAY_MS));
+
+  const file = sampleReports[repoId]?.files.find((f) => f.path === path);
+  if (!file) {
+    throw new Error(`No file "${path}" in repository "${repoId}".`);
+  }
+  return { ...file, halfLifeDays: SAMPLE_HALF_LIFE_DAYS, commitCount: null, commits: [] };
+}
+
+// Returns a Promise of a repo's risk history, oldest month first:
+// [{ periodEnd, highRiskShare, highRiskFileCount, fileCount, commitCount }]
+// (see mockData/trends.js for the fields), one per month from the first
+// commit to the latest. An empty array means the repo has no commits yet.
+// `months` keeps only the latest N months (null = all of the history).
+// Rejects with an Error if there is no history for the repo.
+export async function getRiskTrend(repoId, months = null) {
+  if (isLiveRepoId(repoId)) {
+    const query = months ? `?months=${months}` : "";
+    return fetchJson(`/api/repos/${repoId}/risk-trend${query}`);
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, MOCK_DELAY_MS));
+
+  const trend = sampleTrends[repoId];
+  if (!trend) {
+    throw new Error(`No risk history found for repository "${repoId}".`);
+  }
+
+  // Return copies so callers can't change the mock data.
+  const latest = months ? trend.slice(-months) : trend;
+  return latest.map((point) => ({ ...point }));
+}
+
+// Returns a Promise of { status, couplings } for a live repo.
+//   status     - "pending" | "ready" | "failed"
+//   couplings  - file pairs (empty while pending/failed)
+// Sample repos have no coupling data, so they report ready with an empty list.
+export async function getCouplings(repoId) {
+  if (!isLiveRepoId(repoId)) {
+    return { status: "ready", couplings: [] };
+  }
+  return fetchJson(`/api/repos/${repoId}/couplings`);
+}
+
+// Re-runs coupling for a live repo with an optional commit window.
+//   maxCommits - max recent commits to score (null = unlimited)
+//   since      - ISO date/datetime; only score commits at or after this
+// Returns a Promise of { status: "pending", repoId }.
+export function recomputeCouplings(repoId, { maxCommits, since } = {}) {
+  const body = {};
+  if (maxCommits !== undefined) body.max_commits = maxCommits;
+  if (since !== undefined) body.since = since;
+  return fetchJson(`/api/repos/${repoId}/couplings/recompute`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 }

@@ -13,6 +13,8 @@ class Settings(BaseSettings):
 
     github_client_id: str
     github_client_secret: str
+    # GitHub App redirect URI. Use localhost, not 127.0.0.1 — browsers treat
+    # them as different cookie hosts (port does not matter for cookies).
     github_callback_url: str = "http://localhost:8000/api/auth/github/callback"
 
     github_app_id: str | None = None
