@@ -5,6 +5,7 @@ Usage (from the repo root):
 
 Reads SLACK_WEBHOOK_URL from the environment or from a .env file at the repo root.
 """
+import datetime
 import logging
 import os
 import sys
@@ -16,8 +17,25 @@ from src.services.alerting.slack_formatter import format_digest
 from src.services.alerting.notifiers.slack import SlackNotifier
 from src.services.scoring.ownership import AuthorShare, FileOwnership
 
+SAMPLE_DATE = datetime.datetime(2026, 1, 15, tzinfo=datetime.timezone.utc)
+
 def sample_file(path: str, owner: str, share: float) -> FileOwnership:
-    return FileOwnership(path, share, owner, share, [AuthorShare(owner, share)])
+    return FileOwnership(
+        path=path,
+        risk_score=share,
+        top_author=owner,
+        top_author_share=share,
+        last_changed_at=SAMPLE_DATE,
+        authors=[
+            AuthorShare(
+                name=owner,
+                share=share,
+                historical_share=share,
+                commit_count=1,
+                last_commit_at=SAMPLE_DATE,
+            )
+        ],
+    )
 
 SAMPLE_FILES = [
     sample_file("src/billing/super_important.py", "alice", 0.95),

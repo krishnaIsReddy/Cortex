@@ -1,8 +1,27 @@
+import datetime
+
 from src.services.alerting.digest import build_digest
 from src.services.scoring.ownership import AuthorShare, FileOwnership
 
+WHEN = datetime.datetime(2026, 1, 15, tzinfo=datetime.timezone.utc)
+
 def risk(path, score):
-    return FileOwnership(path, score, "alice", score, [AuthorShare("alice", score)])
+    return FileOwnership(
+        path=path,
+        risk_score=score,
+        top_author="alice",
+        top_author_share=score,
+        last_changed_at=WHEN,
+        authors=[
+            AuthorShare(
+                name="alice",
+                share=score,
+                historical_share=score,
+                commit_count=1,
+                last_commit_at=WHEN,
+            )
+        ],
+    )
 
 def test_new_file_above_threshold_is_reported():
     digest = build_digest([risk("a.py", 0.9)], already_alerted=set(), threshold=0.8)

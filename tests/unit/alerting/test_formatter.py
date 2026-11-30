@@ -1,8 +1,27 @@
+import datetime
+
 from src.services.alerting.slack_formatter import MAX_FILES_SHOWN, format_digest, repo_display_name
 from src.services.scoring.ownership import AuthorShare, FileOwnership
 
+WHEN = datetime.datetime(2026, 1, 15, tzinfo=datetime.timezone.utc)
+
 def risk(path, score=0.9, owner="alice"):
-    return FileOwnership(path, score, owner, score, [AuthorShare(owner, score)])
+    return FileOwnership(
+        path=path,
+        risk_score=score,
+        top_author=owner,
+        top_author_share=score,
+        last_changed_at=WHEN,
+        authors=[
+            AuthorShare(
+                name=owner,
+                share=score,
+                historical_share=score,
+                commit_count=1,
+                last_commit_at=WHEN,
+            )
+        ],
+    )
 
 def file_sections(message):
     return [b for b in message["blocks"] if b["type"] == "section" and "`" in b["text"]["text"]]
