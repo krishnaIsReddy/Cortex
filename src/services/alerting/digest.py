@@ -2,8 +2,10 @@ from dataclasses import dataclass
 from typing import Iterable
 
 from src.services.scoring.ownership import FileOwnership
+from src.services.scoring.trend import HIGH_RISK_THRESHOLD
 
-DEFAULT_THRESHOLD = 0.8
+# Same cutoff as the dashboard's "High" level and the trend chart (0.7).
+DEFAULT_THRESHOLD = HIGH_RISK_THRESHOLD
 
 @dataclass(frozen=True)
 class Digest:
