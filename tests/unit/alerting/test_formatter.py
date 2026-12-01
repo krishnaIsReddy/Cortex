@@ -1,6 +1,6 @@
 import datetime
 
-from src.services.alerting.slack_formatter import MAX_FILES_SHOWN, format_digest, repo_display_name
+from src.services.alerting.slack_formatter import MAX_FILES_SHOWN, format_baseline, format_digest, repo_display_name
 from src.services.scoring.ownership import AuthorShare, FileOwnership
 
 WHEN = datetime.datetime(2026, 1, 15, tzinfo=datetime.timezone.utc)
@@ -64,3 +64,21 @@ def test_repo_display_name():
     assert repo_display_name("https://github.com/krishnaIsReddy/Cortex") == "krishnaIsReddy/Cortex"
     assert repo_display_name("https://github.com/krishnaIsReddy/Cortex.git") == "krishnaIsReddy/Cortex"
     assert repo_display_name("https://github.com/krishnaIsReddy/Cortex/") == "krishnaIsReddy/Cortex"
+
+def test_baseline_counts_high_risk_files_and_previews_the_riskiest():
+    high = [risk(f"f{i}.py", 0.95 - i * 0.01) for i in range(5)]
+
+    message = format_baseline("org/repo", high, file_count=40)
+
+    assert message["text"] == "Cortex is now watching org/repo: 5 of 40 files are high-risk"
+    assert "*5 of 40 files* are high-risk right now" in message["blocks"][1]["text"]["text"]
+    assert [s["text"]["text"].split("`")[1] for s in file_sections(message)] == ["f0.py", "f1.py", "f2.py"]
+    assert "…and 2 more" in str(message["blocks"])
+    assert "newly becomes high-risk" in message["blocks"][-1]["elements"][0]["text"]
+
+def test_baseline_with_no_high_risk_files():
+    message = format_baseline("org/repo", [], file_count=1)
+
+    assert message["text"] == "Cortex is now watching org/repo: no files are high-risk"
+    assert "No files are high-risk right now (1 file scored)." in message["blocks"][1]["text"]["text"]
+    assert file_sections(message) == []
