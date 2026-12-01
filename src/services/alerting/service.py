@@ -29,14 +29,21 @@ from src.db.repositories.alert_repository import (
     get_subscription,
     list_subscriptions,
     record_alerted,
+    record_delivered,
+    record_failed,
     webhook_already_subscribed,
 )
 from src.db.repositories.risk_repository import get_contributions, get_repo
 from src.db.session import async_session
 from src.services.alerting.digest import DEFAULT_THRESHOLD, build_digest
-from src.services.alerting.notifiers.base import Notifier
+from src.services.alerting.notifiers.base import Notifier, SendResult
 from src.services.alerting.notifiers.slack import SlackNotifier
-from src.services.alerting.slack_formatter import format_baseline, format_digest, repo_display_name
+from src.services.alerting.slack_formatter import (
+    format_baseline,
+    format_digest,
+    format_test_message,
+    repo_display_name,
+)
 from src.services.scoring.ownership import FileOwnership, score_files
 
 logger = logging.getLogger(__name__)
@@ -74,6 +81,7 @@ class DigestResult:
     channel_label: str
     status: str  # "digest_sent", "nothing_new", or "send_failed"
     files: list[str] = field(default_factory=list)  # files in the message, if any
+    error: str | None = None  # why sending failed
 
 
 def plan_digest(
@@ -135,7 +143,7 @@ async def _score(db: AsyncSession, repo: Repo) -> tuple[str, list[FileOwnership]
     return repo_display_name(repo.url), score_files(await get_contributions(db, repo.id))
 
 
-async def _send(notifier: Notifier | None, webhook_url: str, message: dict) -> bool:
+async def _send(notifier: Notifier | None, webhook_url: str, message: dict) -> SendResult:
     # SlackNotifier makes a blocking HTTP call; run it off the event loop.
     return await asyncio.to_thread((notifier or SlackNotifier()).send, webhook_url, message)
 
@@ -161,15 +169,17 @@ async def subscribe_channel(
 
     repo_name, files = await _score(db, repo)
     plan = plan_digest(repo_name, files, watching=False, already_alerted=set())
-    if not await _send(notifier, webhook_url, plan.message):
+    sent = await _send(notifier, webhook_url, plan.message)
+    if not sent:
         raise SubscriptionError(
             502,
-            "Slack didn't accept the first message. Check that the webhook URL is "
-            "correct and still active.",
+            f"Slack didn't accept the first message: {sent.error}. Check that the "
+            "webhook URL is correct and still active.",
         )
 
     subscription = await create_subscription(db, repo_id, webhook_url, channel_label, created_by)
     await record_alerted(db, subscription.id, plan.to_record)
+    await record_delivered(db, subscription)
     return subscription
 
 
@@ -213,12 +223,43 @@ async def run_digests(
 
         if plan.message is None:
             results.append(DigestResult(subscription.channel_label, "nothing_new"))
-        elif await _send(notifier, subscription.webhook_url, plan.message):
+            continue
+
+        sent = await _send(notifier, subscription.webhook_url, plan.message)
+        if sent:
             await record_alerted(db, subscription.id, plan.to_record)
+            await record_delivered(db, subscription)
             results.append(DigestResult(subscription.channel_label, "digest_sent", plan.to_record))
         else:
-            results.append(DigestResult(subscription.channel_label, "send_failed", plan.to_record))
+            # Shown in the Alerts tab until a later message gets through.
+            await record_failed(db, subscription, sent.error)
+            results.append(
+                DigestResult(subscription.channel_label, "send_failed", plan.to_record, sent.error)
+            )
     return results
+
+
+async def send_test_message(
+    db: AsyncSession,
+    repo_id: uuid.UUID,
+    subscription_id: uuid.UUID,
+    notifier: Notifier | None = None,
+) -> AlertSubscription:
+    """Send the channel a short test message, e.g. to check a broken webhook
+    was fixed. Records the outcome either way and returns the channel with its
+    updated status. The caller commits."""
+    subscription = await get_subscription(db, repo_id, subscription_id)
+    repo = await get_repo(db, repo_id)
+    if subscription is None or repo is None:
+        raise SubscriptionError(404, "That channel isn't subscribed to this repository.")
+
+    message = format_test_message(repo_display_name(repo.url))
+    sent = await _send(notifier, subscription.webhook_url, message)
+    if sent:
+        await record_delivered(db, subscription)
+    else:
+        await record_failed(db, subscription, sent.error)
+    return subscription
 
 
 async def send_digest_job(repo_id: uuid.UUID) -> None:
@@ -229,7 +270,11 @@ async def send_digest_job(repo_id: uuid.UUID) -> None:
             await db.commit()
         for result in results:
             # Logs the channel's label, never its webhook URL (a secret).
-            logger.info("Slack digest for repo %s, %s: %s %s",
-                        repo_id, result.channel_label, result.status, result.files)
+            if result.status == "send_failed":
+                logger.warning("Slack digest for repo %s, %s failed: %s",
+                               repo_id, result.channel_label, result.error)
+            else:
+                logger.info("Slack digest for repo %s, %s: %s %s",
+                            repo_id, result.channel_label, result.status, result.files)
     except Exception:
         logger.exception("Slack digests failed for repo %s", repo_id)

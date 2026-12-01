@@ -15,6 +15,7 @@ from src.services.alerting.service import (
     SubscriptionError,
     mask_webhook_url,
     run_digests,
+    send_test_message,
     subscribe_channel,
     unsubscribe_channel,
 )
@@ -30,6 +31,10 @@ def to_out(subscription: AlertSubscription, user: dict) -> SlackSubscriptionOut:
         created_by=subscription.created_by,
         created_at=subscription.created_at,
         can_remove=subscription.created_by == user["github_login"],
+        failure_count=subscription.failure_count,
+        last_error=subscription.last_error,
+        last_failed_at=subscription.last_failed_at,
+        last_delivered_at=subscription.last_delivered_at,
     )
 
 
@@ -82,6 +87,23 @@ async def remove_slack_channel(
     await db.commit()
 
 
+@router.post("/{repo_id}/slack-channels/{subscription_id}/test", response_model=SlackSubscriptionOut)
+async def test_slack_channel(
+    repo_id: uuid.UUID,
+    subscription_id: uuid.UUID,
+    user: dict = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SlackSubscriptionOut:
+    """Send the channel a test message. Returns the channel with its updated
+    delivery status, whether or not the message got through."""
+    try:
+        subscription = await send_test_message(db, repo_id, subscription_id)
+    except SubscriptionError as err:
+        raise HTTPException(status_code=err.status_code, detail=str(err)) from err
+    await db.commit()  # saves the outcome even when the send failed
+    return to_out(subscription, user)
+
+
 @router.post("/{repo_id}/digest", response_model=list[DigestResultOut])
 async def send_digest_now(
     repo_id: uuid.UUID,
@@ -93,6 +115,6 @@ async def send_digest_now(
     results = await run_digests(db, repo_id)
     await db.commit()
     return [
-        DigestResultOut(channel_label=r.channel_label, status=r.status, files=r.files)
+        DigestResultOut(channel_label=r.channel_label, status=r.status, files=r.files, error=r.error)
         for r in results
     ]

@@ -21,6 +21,11 @@ class SlackSubscriptionOut(CamelModel):
     created_by: str  # GitHub login of whoever added it
     created_at: datetime.datetime
     can_remove: bool  # True for the signed-in user's own channels
+    # failure_count > 0 means messages aren't getting through.
+    failure_count: int  # failed sends in a row; reset by any successful send
+    last_error: str | None  # why the last send failed, e.g. "the channel is archived (HTTP 410)"
+    last_failed_at: datetime.datetime | None
+    last_delivered_at: datetime.datetime | None
 
 
 class DigestResultOut(CamelModel):
@@ -29,3 +34,4 @@ class DigestResultOut(CamelModel):
     channel_label: str
     status: Literal["digest_sent", "nothing_new", "send_failed"]
     files: list[str]  # the files in the message that was sent (or failed to send)
+    error: str | None  # why sending failed

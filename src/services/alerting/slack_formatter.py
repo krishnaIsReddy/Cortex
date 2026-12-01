@@ -82,3 +82,11 @@ def format_baseline(repo_name: str, high_risk_files: list[FileOwnership], file_c
         },
     ]
     return {"text": f"Cortex is now watching {_escape(repo_name)}: {fallback}", "blocks": blocks}
+
+def format_test_message(repo_name: str) -> dict:
+    """Build a short message that checks a channel's webhook works"""
+    text = f"Test from Cortex: risk alerts for *{_escape(repo_name)}* are posted to this channel."
+    return {
+        "text": f"Test from Cortex: risk alerts for {_escape(repo_name)} are posted to this channel.",
+        "blocks": [{"type": "section", "text": {"type": "mrkdwn", "text": text}}],
+    }
