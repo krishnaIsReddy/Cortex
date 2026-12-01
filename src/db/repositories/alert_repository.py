@@ -1,5 +1,6 @@
 """Queries for Slack alert channels and their alert history (models/alert.py)."""
 
+import datetime
 import uuid
 
 from sqlalchemy import delete, exists, select
@@ -49,6 +50,22 @@ async def create_subscription(
     await db.flush()  # fills in id and created_at
     await db.refresh(subscription)
     return subscription
+
+
+async def record_delivered(db: AsyncSession, subscription: AlertSubscription) -> None:
+    """A message reached the channel: clear any failures."""
+    subscription.failure_count = 0
+    subscription.last_error = None
+    subscription.last_delivered_at = datetime.datetime.now(datetime.timezone.utc)
+    await db.flush()
+
+
+async def record_failed(db: AsyncSession, subscription: AlertSubscription, error: str) -> None:
+    """A message didn't reach the channel: count it and remember why."""
+    subscription.failure_count += 1
+    subscription.last_error = error
+    subscription.last_failed_at = datetime.datetime.now(datetime.timezone.utc)
+    await db.flush()
 
 
 async def delete_subscription(db: AsyncSession, subscription: AlertSubscription) -> None:
