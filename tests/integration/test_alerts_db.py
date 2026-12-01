@@ -25,9 +25,11 @@ from src.db.models.commit import Commit
 from src.db.models.file_change import FileChange
 from src.db.models.repo import Repo
 from src.db.repositories.alert_repository import get_alerted_paths, list_subscriptions
+from src.services.alerting.notifiers.base import SendResult
 from src.services.alerting.service import (
     SubscriptionError,
     run_digests,
+    send_test_message,
     subscribe_channel,
     unsubscribe_channel,
 )
@@ -52,12 +54,15 @@ async def db():
 
 
 class FakeSlack:
-    def __init__(self):
+    def __init__(self, broken=()):
         self.messages = []
+        self.broken = set(broken)  # webhooks that reject messages
 
     def send(self, destination, message):
+        if destination in self.broken:
+            return SendResult(False, "the channel is archived (HTTP 410)")
         self.messages.append((destination, message["text"]))
-        return True
+        return SendResult(True)
 
 
 async def add_repo(db: AsyncSession) -> uuid.UUID:
@@ -142,3 +147,32 @@ async def test_removing_a_channel_or_repo_deletes_its_history(db):
     db.expire_all()
     assert (await db.execute(select(AlertSubscription).where(AlertSubscription.repo_id == repo_id))).first() is None
     assert (await db.execute(select(AlertedFile).where(AlertedFile.subscription_id == second_id))).first() is None
+
+
+@pytest.mark.asyncio
+async def test_delivery_failures_are_saved_and_cleared(db):
+    repo_id = await add_repo(db)
+    await add_commit(db, repo_id, "ana", 1, {"a.py": 10})
+    slack = FakeSlack()
+    sub = await subscribe_channel(db, repo_id, WEBHOOK, "#backend", "ana", slack)
+    sub_id = sub.id
+
+    async def stored():
+        """The channel's status as saved in the database, not the cached object."""
+        db.expire_all()
+        [saved] = await list_subscriptions(db, repo_id)
+        return saved.failure_count, saved.last_error, saved.last_delivered_at is not None
+
+    assert await stored() == (0, None, True)
+
+    # The webhook breaks: a new high-risk file can't be delivered.
+    await add_commit(db, repo_id, "ana", 2, {"b.py": 10})
+    slack.broken = {WEBHOOK}
+    await run_digests(db, repo_id, slack)
+    assert await stored() == (1, "the channel is archived (HTTP 410)", True)
+
+    # It's fixed, and a test message clears the failure.
+    slack.broken = set()
+    await send_test_message(db, repo_id, sub_id, slack)
+    assert await stored() == (0, None, True)
+

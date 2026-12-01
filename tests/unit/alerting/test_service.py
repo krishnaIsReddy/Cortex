@@ -12,9 +12,11 @@ from src.services.alerting.service import (
     mask_webhook_url,
     plan_digest,
     run_digests,
+    send_test_message,
     subscribe_channel,
     unsubscribe_channel,
 )
+from src.services.alerting.notifiers.base import SendResult
 from src.services.scoring.ownership import AuthorShare, FileOwnership
 
 WHEN = datetime.datetime(2026, 1, 15, tzinfo=datetime.timezone.utc)
@@ -135,7 +137,9 @@ class FakeAlertDb:
 
         async def create_subscription(db, repo_id, webhook_url, channel_label, created_by):
             sub = SimpleNamespace(id=uuid.uuid4(), repo_id=repo_id, webhook_url=webhook_url,
-                                  channel_label=channel_label, created_by=created_by)
+                                  channel_label=channel_label, created_by=created_by,
+                                  failure_count=0, last_error=None,
+                                  last_failed_at=None, last_delivered_at=None)
             self.subscriptions.append(sub)
             self.alerted[sub.id] = set()
             return sub
@@ -153,6 +157,14 @@ class FakeAlertDb:
         async def clear_alerted(db, subscription_id, paths):
             self.alerted[subscription_id] -= set(paths)
 
+        async def record_delivered(db, subscription):
+            subscription.failure_count, subscription.last_error = 0, None
+            subscription.last_delivered_at = WHEN
+
+        async def record_failed(db, subscription, error):
+            subscription.failure_count += 1
+            subscription.last_error, subscription.last_failed_at = error, WHEN
+
         fakes = {
             "get_repo": get_repo,
             "get_contributions": get_contributions,
@@ -164,11 +176,16 @@ class FakeAlertDb:
             "get_alerted_paths": get_alerted_paths,
             "record_alerted": record_alerted,
             "clear_alerted": clear_alerted,
+            "record_delivered": record_delivered,
+            "record_failed": record_failed,
             "score_files": lambda contributions: self.files,
         }
         for name, fake in fakes.items():
             monkeypatch.setattr(service, name, fake)
         return self
+
+
+ARCHIVED = "the channel is archived (HTTP 410)"
 
 
 class FakeSlack:
@@ -180,9 +197,9 @@ class FakeSlack:
 
     def send(self, destination, message):
         if destination in self.broken:
-            return False
+            return SendResult(False, ARCHIVED)
         self.sent.append((destination, message["text"]))
-        return True
+        return SendResult(True)
 
 
 def run(coro):
@@ -211,6 +228,7 @@ def test_channel_is_not_saved_if_slack_rejects_the_baseline(monkeypatch):
         subscribe(db, FakeSlack(broken={WEBHOOK}))
 
     assert err.value.status_code == 502
+    assert ARCHIVED in str(err.value)  # tells the user why
     assert db.subscriptions == []
 
 
@@ -301,3 +319,52 @@ def test_only_whoever_added_a_channel_can_remove_it(monkeypatch):
     with pytest.raises(SubscriptionError) as err:
         run(unsubscribe_channel(None, REPO_ID, sub.id, "ana"))
     assert err.value.status_code == 404
+
+
+def test_failed_digest_records_why_until_a_message_gets_through(monkeypatch):
+    db = FakeAlertDb([]).install(monkeypatch)
+    slack = FakeSlack()
+    sub = subscribe(db, slack)
+    assert (sub.failure_count, sub.last_delivered_at) == (0, WHEN)
+
+    db.files = [risk("a.py", 0.9)]
+    slack.broken = {WEBHOOK}
+    [result] = run(run_digests(None, REPO_ID, slack))
+    run(run_digests(None, REPO_ID, slack))
+
+    assert (result.status, result.error) == ("send_failed", ARCHIVED)
+    assert (sub.failure_count, sub.last_error) == (2, ARCHIVED)
+
+    slack.broken = set()
+    run(run_digests(None, REPO_ID, slack))
+    assert (sub.failure_count, sub.last_error) == (0, None)
+
+
+def test_nothing_new_leaves_the_status_alone(monkeypatch):
+    db = FakeAlertDb([]).install(monkeypatch)
+    slack = FakeSlack()
+    sub = subscribe(db, slack)
+    sub.failure_count, sub.last_error = 3, ARCHIVED
+
+    assert run(run_digests(None, REPO_ID, slack))[0].status == "nothing_new"
+    assert sub.failure_count == 3  # nothing was sent, so nothing was learned
+
+
+def test_test_message_records_the_outcome_either_way(monkeypatch):
+    db = FakeAlertDb([]).install(monkeypatch)
+    slack = FakeSlack()
+    sub = subscribe(db, slack)
+
+    slack.broken = {WEBHOOK}
+    after_failure = run(send_test_message(None, REPO_ID, sub.id, slack))
+    assert (after_failure.failure_count, after_failure.last_error) == (1, ARCHIVED)
+
+    slack.broken = set()
+    after_fix = run(send_test_message(None, REPO_ID, sub.id, slack))
+    assert (after_fix.failure_count, after_fix.last_error) == (0, None)
+    assert slack.sent[-1][1] == "Test from Cortex: risk alerts for org/repo are posted to this channel."
+
+    with pytest.raises(SubscriptionError) as err:
+        run(send_test_message(None, REPO_ID, uuid.uuid4(), slack))
+    assert err.value.status_code == 404
+

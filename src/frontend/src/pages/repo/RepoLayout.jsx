@@ -11,6 +11,8 @@ import { getRiskLevel } from "../../components/dashboard/riskLevels.js";
 import { listFolder } from "../../components/folders/folders.js";
 import { summarizePeople } from "../../components/people/people.js";
 import { useRiskReport } from "../../hooks/useRiskReport.js";
+import { useSlackChannels } from "../../hooks/useSlackChannels.js";
+import { isLiveRepoId } from "../../services/riskApi.js";
 import { REPOSITORIES_PATH } from "../../routes.js";
 
 // Route element for /repos/:repoId. A new key gives the layout a fresh start
@@ -31,6 +33,11 @@ function RepoLayout({ repoId, onRemove, onSummary }) {
   const report = useRiskReport(repoId);
   const { repo, files, loading, error, reload } = report;
 
+  // Slack channels are loaded here, not in the Alerts tab, so the sidebar can
+  // flag channels that aren't delivering. Signed out, this is a 401: no flag.
+  const slackChannels = useSlackChannels(isLiveRepoId(repoId) ? repoId : null);
+  const failingChannels = slackChannels.channels.filter((c) => c.failureCount > 0).length;
+
   // People are worked out from the report, once, for the sections that use them.
   const people = useMemo(() => summarizePeople(files), [files]);
 
@@ -43,8 +50,10 @@ function RepoLayout({ repoId, onRemove, onSummary }) {
       folders: listFolder(files, "").folders.length,
       people: people.length,
       highRisk: files.filter((file) => getRiskLevel(file.riskScore).name === "high").length,
+      // Only shown when some channel is failing (see Sidebar's SectionCount).
+      alerts: failingChannels > 0 ? failingChannels : undefined,
     });
-  }, [repoId, files, people, loading, error, onSummary]);
+  }, [repoId, files, people, failingChannels, loading, error, onSummary]);
 
   if (error) {
     return (
@@ -70,7 +79,7 @@ function RepoLayout({ repoId, onRemove, onSummary }) {
         <div className="repo-header-skeleton" aria-busy="true" aria-label="Loading repository" />
       )}
 
-      <Outlet context={{ ...report, repoId, people }} />
+      <Outlet context={{ ...report, repoId, people, slackChannels }} />
     </div>
   );
 }
