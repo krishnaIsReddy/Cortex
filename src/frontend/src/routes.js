@@ -12,6 +12,7 @@
 //   /repos/<id>/people/<name>          -> one person's files
 //   /repos/<id>/coupling               -> files that change together
 //   /repos/<id>/history                -> risk over time
+//   /repos/<id>/alerts                 -> Slack alert channels
 //
 // Note: the backend's POST /repos is proxied by exact match in vite.config.js,
 // so these page URLs don't collide with it.
@@ -28,6 +29,7 @@ export const REPO_TABS = [
   { segment: "people", label: "People", icon: "people" },
   { segment: "coupling", label: "Coupling", icon: "coupling" },
   { segment: "history", label: "History", icon: "history" },
+  { segment: "alerts", label: "Alerts", icon: "bell" },
 ];
 
 // e.g. repoPath("abc", "files") -> "/repos/abc/files"

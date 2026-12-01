@@ -13,6 +13,7 @@ from src.api.schemas.coupling import CouplingsResponse, FileCouplingOut
 from src.db.models.file_coupling import FileCoupling
 from src.db.repositories.risk_repository import get_repo
 from src.db.session import get_db
+from src.services.alerting.service import send_digest_job
 from src.services.ingestion.service import ingest_repo
 from src.services.scoring.coupling import DEFAULT_MAX_COMMITS
 from src.services.scoring.coupling_jobs import (
@@ -69,7 +70,8 @@ async def connect_repo(
     user's installation token, which is why `user` is resolved here even
     though only public cloning is wired up today.
 
-    Co-change coupling runs in the background after the response is sent.
+    Co-change coupling and the Slack digest run in the background after the
+    response is sent.
     """
     try:
         repo = await ingest_repo(payload.url, db)
@@ -87,6 +89,7 @@ async def connect_repo(
         payload.max_commits,
         payload.since,
     )
+    background_tasks.add_task(send_digest_job, repo.id)
     return {
         "status": "ingested",
         "url": payload.url,
