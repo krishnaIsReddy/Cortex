@@ -11,6 +11,7 @@ import CouplingTab from "./pages/repo/CouplingTab.jsx";
 import FilesTab from "./pages/repo/FilesTab.jsx";
 import FileTab from "./pages/repo/FileTab.jsx";
 import FoldersTab from "./pages/repo/FoldersTab.jsx";
+import AlertsTab from "./pages/repo/AlertsTab.jsx";
 import HistoryTab from "./pages/repo/HistoryTab.jsx";
 import OverviewTab from "./pages/repo/OverviewTab.jsx";
 import PeopleTab from "./pages/repo/PeopleTab.jsx";
@@ -137,6 +138,7 @@ export default function App() {
             <Route path="people/:name" element={<PersonTab />} />
             <Route path="coupling" element={<CouplingTab />} />
             <Route path="history" element={<HistoryTab />} />
+            <Route path="alerts" element={<AlertsTab />} />
           </Route>
 
           <Route path="*" element={<NotFoundPage />} />

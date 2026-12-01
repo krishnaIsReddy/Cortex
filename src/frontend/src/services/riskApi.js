@@ -19,8 +19,9 @@ export function isLiveRepoId(repoId) {
 
 // Fetches JSON from the backend (`options` are passed to fetch, e.g. method).
 // Throws an Error with the API's message (e.g. "Repository not found") or the
-// HTTP status if the request fails. The Error's `status` holds the HTTP status.
-async function fetchJson(url, options) {
+// HTTP status if the request fails. The Error's `status` holds the HTTP status
+// and `detail` the backend's message without the URL.
+export async function fetchJson(url, options) {
   let response;
   try {
     response = await fetch(url, options);
@@ -36,6 +37,7 @@ async function fetchJson(url, options) {
     const detail = typeof body?.detail === "string" ? body.detail : `HTTP ${response.status}`;
     const error = new Error(`${detail} (${url})`);
     error.status = response.status;
+    error.detail = detail; // the backend's message alone, for showing to users
     throw error;
   }
 
