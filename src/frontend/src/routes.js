@@ -1,8 +1,8 @@
 // URL builders for every page, so links are written in one place.
 //
 // Page URLs:
-//   /                                  -> redirects to the newest repo
-//   /repositories                      -> every analyzed repo + "Analyze a repo"
+//   /                                  -> redirects to /repositories
+//   /repositories                      -> portfolio comparison + analyze + repo cards
 //   /scoring                           -> how risk is scored
 //   /repos/<id>                        -> repo Overview tab
 //   /repos/<id>/files                  -> Files tab (?q=search&level=high)
