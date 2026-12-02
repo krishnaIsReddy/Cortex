@@ -44,6 +44,7 @@ from src.services.scoring.ownership import (
     is_bot,
     is_ignored_file,
     normalize_path,
+    resolve_display_names,
     score_files,
 )
 
@@ -113,5 +114,5 @@ def score_modules(
             last_changed_at=group.last_changed_at,
             authors=group.authors,
         )
-        for group in score_files(rolled_up, half_life_days)
+        for group in score_files(rolled_up, half_life_days, resolve_display_names(rows))
     ]

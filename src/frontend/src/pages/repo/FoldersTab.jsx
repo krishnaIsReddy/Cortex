@@ -37,6 +37,20 @@ export default function FoldersTab() {
   const summary = summarizeFiles(inFolder);
   const openModule = moduleByPath.get(dir);
 
+  // Modules are absent for sample datasets, which have no commit history to
+  // pool, and if the request failed. The table summarizes files instead.
+  const hasModules = moduleByPath.size > 0;
+
+  // Order by the folder's own score rather than by how many risky files it
+  // holds, so the table agrees with the Risk column next to it.
+  const folders = hasModules
+    ? [...contents.folders].sort(
+        (a, b) =>
+          (moduleByPath.get(b.path)?.riskScore ?? 0) -
+            (moduleByPath.get(a.path)?.riskScore ?? 0) || a.name.localeCompare(b.name)
+      )
+    : contents.folders;
+
   // "src/api" -> [{ name: "src", path: "src" }, { name: "api", path: "src/api" }]
   const crumbs = dir
     ? dir.split("/").map((name, index, parts) => ({ name, path: parts.slice(0, index + 1).join("/") }))
@@ -116,12 +130,12 @@ export default function FoldersTab() {
                 <tr>
                   <th scope="col">Name</th>
                   <th scope="col" className="col-mix">Risk mix</th>
-                  <th scope="col" className="col-number">Risk</th>
+                                    <th scope="col" className="col-number">{hasModules ? "Risk" : "High-risk"}</th>
                   <th scope="col">Main owner</th>
                 </tr>
               </thead>
               <tbody>
-                {contents.folders.map((folder) => {
+                  {folders.map((folder) => {
                   // The rolled-up score for the folder itself. Absent for
                   // sample repos, which fall back to counting risky files.
                   const module = moduleByPath.get(folder.path);
@@ -200,9 +214,9 @@ export default function FoldersTab() {
             </table>
           </div>
           <p className="dashboard__count">
-            A folder's risk is its whole directory scored as one unit, so it can be lower
-            than the files inside it when several people share the work. Risk mix shows how
-            those files are spread.
+            {hasModules
+              ? "A folder's risk is its whole directory scored as one unit, so it can be lower than the files inside it when several people share the work. Risk mix shows how those files are spread."
+              : "This dataset has no commit history to pool, so folders show how many of their files are high-risk rather than a score for the folder itself."}
           </p>
         </>
       )}

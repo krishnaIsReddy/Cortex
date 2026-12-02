@@ -184,3 +184,18 @@ def test_last_changed_at_is_the_modules_most_recent_commit():
     ])
 
     assert module.last_changed_at == NOW - datetime.timedelta(days=30)
+
+def test_display_names_resolve_from_the_original_rows():
+    # Same email under two spellings. The deep file is duplicated into three
+    # modules, so resolving names from the rolled-up rows would let "ana"
+    # outvote "Ana Silva" despite carrying a quarter of the lines.
+    contributions = [
+        row("src/api/routes/a.py", "ana@x.com", 10, name="ana"),
+        row("top.py", "ana@x.com", 40, name="Ana Silva"),
+    ]
+
+    modules = by_path(score_modules(contributions))
+    files = {file.path: file for file in score_files(contributions)}
+
+    assert modules["src"].top_author == "Ana Silva"
+    assert modules["src/api/routes"].top_author == files["src/api/routes/a.py"].top_author
