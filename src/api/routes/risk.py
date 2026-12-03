@@ -3,6 +3,7 @@
   GET    /api/repos                          -> list of ingested repos
   GET    /api/repos/overview                 -> portfolio risk rows (?ids=...)
   GET    /api/repos/{repo_id}/risk-report    -> repo details + per-file risk
+  GET    /api/repos/{repo_id}/modules        -> per-directory risk, riskiest 
   GET    /api/repos/{repo_id}/file-detail    -> one file's authors + commits (?path=...)
   DELETE /api/repos/{repo_id}                -> remove a repo (signed-in users only)
 
@@ -23,6 +24,7 @@ from src.api.deps.auth import get_current_user
 from src.api.schemas.risk import (
     FileCommitOut,
     FileDetail,
+    ModuleReport,
     RepoDetails,
     RepoRiskOverview,
     RepoSummary,
@@ -44,6 +46,7 @@ from src.db.repositories.trend_repository import (
     get_monthly_last_changes,
 )
 from src.db.session import get_db
+from src.services.scoring.modules import score_modules
 from src.services.scoring.overview import build_overview_metrics
 from src.services.scoring.ownership import HALF_LIFE_DAYS, normalize_path, score_files
 from src.services.scoring.trend import score_trend
@@ -176,6 +179,25 @@ async def get_risk_report(repo_id: uuid.UUID, db: AsyncSession = Depends(get_db)
         # Scoring results use the same field names, so asdict() converts them
         # (including the nested author shares) straight into the response model.
         files=[asdict(file) for file in files],
+    )
+
+
+@router.get("/{repo_id}/modules", response_model=ModuleReport)
+async def get_module_report(repo_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> ModuleReport:
+    """Score every directory in the repo as one unit, riskiest first.
+
+    This is not a summary of the per-file scores: the contributions are pooled
+    across each directory and scored once, so a module owned by one person
+    reads as risky even when no single file does. See services/scoring/modules.
+    """
+    repo = await get_repo(db, repo_id)
+    if repo is None:
+        raise HTTPException(status_code=404, detail="Repository not found")
+
+    return ModuleReport(
+        repo=to_summary(repo),
+        half_life_days=HALF_LIFE_DAYS,
+        modules=[asdict(module) for module in score_modules(await get_contributions(db, repo_id))],
     )
 
 

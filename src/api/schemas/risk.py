@@ -78,6 +78,26 @@ class RiskReport(CamelModel):
     files: list[FileRiskOut]  # riskiest first
 
 
+class ModuleRiskOut(CamelModel):
+    """One directory, scored as a single unit rather than as a set of files."""
+
+    path: str  # e.g. "src/api/routes"; the repo root is not a module
+    risk_score: float  # 0 to 1, the top author's share of the module's lines
+    top_author: str
+    top_author_share: float
+    file_count: int  # scored files in it, at any depth
+    last_changed_at: datetime.datetime
+    authors: list[AuthorShareOut]  # largest share first; length = people who know it
+
+
+class ModuleReport(CamelModel):
+    """Response of GET /api/repos/{repo_id}/modules."""
+
+    repo: RepoSummary
+    half_life_days: int
+    modules: list[ModuleRiskOut]  # riskiest first, every depth included
+
+
 class FileCommitOut(CamelModel):
     sha: str
     author_name: str

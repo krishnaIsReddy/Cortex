@@ -109,6 +109,30 @@ export async function getRiskReport(repoId) {
   return { repo: { ...report.repo }, halfLifeDays: SAMPLE_HALF_LIFE_DAYS, files: [...report.files] };
 }
 
+
+// Returns a Promise of a repo's module report: { repo, halfLifeDays, modules }.
+// Each module is one directory scored as a single unit, riskiest first:
+//   [{ path, riskScore, topAuthor, topAuthorShare, fileCount, lastChangedAt, authors }]
+// This is not a summary of the file scores: the backend pools every
+// contribution under a directory and scores it once, so a module one person
+// wrote reads as risky even when no single file in it does.
+//
+// Sample datasets have no per-commit history to pool, so they report no
+// modules and the Folders tab falls back to summarizing their files.
+export async function getModuleReport(repoId) {
+  if (isLiveRepoId(repoId)) {
+    return fetchJson(`/api/repos/${repoId}/modules`);
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, MOCK_DELAY_MS));
+
+  if (!sampleReports[repoId]) {
+    throw new Error(`No risk report found for repository "${repoId}".`);
+  }
+  return { halfLifeDays: SAMPLE_HALF_LIFE_DAYS, modules: [] };
+}
+
+
 // Returns a Promise of one file's drill-down: the file's risk fields (as in
 // the report) plus { halfLifeDays, commitCount, commits }. `commits` holds the
 // newest commits that changed the file:
