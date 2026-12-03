@@ -6,7 +6,12 @@
 //   - ?pdf=1    the backend's headless Chromium view (no toolbar); it waits for
 //               data-report-ready="true" before printing, so that attribute is
 //               only set once everything the report shows has loaded.
-import { useEffect, useRef, useState } from "react";
+//
+// On screen, files, people and next steps link into the app. On paper and in
+// any PDF they are plain text: the links would point at wherever Cortex happens
+// to be running (e.g. localhost), which is no use to whoever opens the file.
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link, useParams, useSearchParams } from "react-router";
 import "../components/dashboard/dashboard.css";
 import "../components/report/report.css";
@@ -34,6 +39,9 @@ import { isLiveRepoId } from "../services/riskApi.js";
 // final layout have settled.
 const PRINT_DELAY_MS = 300;
 
+// Whether the report's links are live (on screen) or plain text (PDF, paper).
+const LinksEnabled = createContext(true);
+
 export default function ReportPage() {
   const { repoId } = useParams();
   const [searchParams] = useSearchParams();
@@ -43,6 +51,8 @@ export default function ReportPage() {
   const { repo, files, halfLifeDays, loading, error } = useRiskReport(repoId);
   const trend = useRiskTrend(repoId, 12);
   const ready = !loading && !error && !trend.loading;
+
+  const printing = usePrinting();
 
   usePaperTheme();
 
@@ -88,7 +98,9 @@ export default function ReportPage() {
   return (
     <div className="report" data-report-ready={ready ? "true" : undefined}>
       {!serverView && <Toolbar repoId={repoId} repo={repo} ready={ready} />}
-      <article className="report__page">{body}</article>
+      <LinksEnabled.Provider value={!serverView && !printing}>
+        <article className="report__page">{body}</article>
+      </LinksEnabled.Provider>
     </div>
   );
 }
@@ -100,6 +112,29 @@ function usePaperTheme() {
     document.documentElement.classList.add("report-mode");
     return () => document.documentElement.classList.remove("report-mode");
   }, []);
+}
+
+// True while the browser prints or saves the page as a PDF, however it was
+// started (our buttons, ?print=1 or Ctrl+P). flushSync because the browser
+// takes its copy of the page as soon as the beforeprint handlers return.
+function usePrinting() {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const start = () => flushSync(() => setPrinting(true));
+    const end = () => setPrinting(false);
+    window.addEventListener("beforeprint", start);
+    window.addEventListener("afterprint", end);
+    return () => {
+      window.removeEventListener("beforeprint", start);
+      window.removeEventListener("afterprint", end);
+    };
+  }, []);
+  return printing;
+}
+
+// A link into the app on screen, plain text in a PDF or on paper.
+function ReportLink({ to, children }) {
+  return useContext(LinksEnabled) ? <Link to={to}>{children}</Link> : children;
 }
 
 // Screen-only bar: back to the app, print, and (live repos) a direct download.
@@ -216,7 +251,7 @@ function ReportBody({ report, halfLifeDays }) {
               <ol className="report__steps">
                 {steps.map((step) => (
                   <li key={step.text}>
-                    <Link to={step.to}>{step.text}</Link>
+                    <ReportLink to={step.to}>{step.text}</ReportLink>
                   </li>
                 ))}
               </ol>
@@ -239,7 +274,7 @@ function ReportBody({ report, halfLifeDays }) {
                 {riskiest.map((file) => (
                   <tr key={file.path}>
                     <td className="report-table__path">
-                      <Link to={filePath(repo.id, file.path)}>{file.path}</Link>
+                      <ReportLink to={filePath(repo.id, file.path)}>{file.path}</ReportLink>
                     </td>
                     <td>
                       <RiskBadge level={getRiskLevel(file.riskScore)} />
@@ -274,7 +309,7 @@ function ReportBody({ report, halfLifeDays }) {
                 {owners.slice(0, REPORT_LIMITS.people).map((person) => (
                   <tr key={person.name}>
                     <td>
-                      <Link to={personPath(repo.id, person.name)}>{person.name}</Link>
+                      <ReportLink to={personPath(repo.id, person.name)}>{person.name}</ReportLink>
                     </td>
                     <td className="num">
                       <span className={person.highRiskFiles.length > 0 ? "risk--high report__risk-number" : undefined}>

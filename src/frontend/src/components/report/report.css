@@ -140,7 +140,7 @@ html.report-mode body {
   font-weight: 700;
 }
 
-/* Links read as text in the report; they work on screen, and print plain. */
+/* Links look like text; they only exist on screen (see ReportLink in ReportPage.jsx). */
 .report a {
   color: inherit;
   text-decoration: none;
