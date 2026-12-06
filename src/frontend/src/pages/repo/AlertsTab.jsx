@@ -53,8 +53,8 @@ export default function AlertsTab() {
       <header className="dashboard__header">
         <h2 id="alerts-title" className="dashboard__title">Slack alerts</h2>
         <p className="dashboard__subtitle">
-          After each analysis, Cortex posts to these channels when files newly become
-          high-risk.
+          Every night, Cortex checks this repository for new commits and posts to these
+          channels when files newly become high-risk. Nothing is posted when nothing changed.
         </p>
       </header>
       {content}

@@ -74,7 +74,7 @@ async def connect_repo(
     response is sent.
     """
     try:
-        repo = await ingest_repo(payload.url, db)
+        result = await ingest_repo(payload.url, db)
     except CalledProcessError as exc:
         raise HTTPException(
             status_code=404,
@@ -82,6 +82,7 @@ async def connect_repo(
             "and the repository is public.",
         ) from exc
 
+    repo = result.repo
     mark_coupling_pending(repo.id)
     background_tasks.add_task(
         compute_couplings_job,
@@ -94,6 +95,7 @@ async def connect_repo(
         "status": "ingested",
         "url": payload.url,
         "repoId": str(repo.id),
+        "newCommits": result.new_commits,
         "couplingStatus": "pending",
     }
 

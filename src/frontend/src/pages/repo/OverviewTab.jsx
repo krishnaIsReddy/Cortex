@@ -15,7 +15,7 @@ import { describeChange, formatMonth } from "../../components/dashboard/trendSum
 import { baseName, listFolder, summarizeFiles } from "../../components/folders/folders.js";
 import Icon from "../../components/layout/Icon.jsx";
 import TabSkeleton from "../../components/layout/TabSkeleton.jsx";
-import { busFactor } from "../../components/people/people.js";
+import { busFactor, quietOwners } from "../../components/people/people.js";
 import Avatar from "../../components/viz/Avatar.jsx";
 import RiskMix from "../../components/viz/RiskMix.jsx";
 import ShareBar from "../../components/viz/ShareBar.jsx";
@@ -56,9 +56,7 @@ export default function OverviewTab() {
   const rootFiles = summarizeFiles(rootListing.files);
   const riskiestFiles = [...files].sort((a, b) => b.riskScore - a.riskScore).slice(0, LIST_LENGTH);
   // Owners of high-risk files who haven't committed anywhere in over a year.
-  const quietOwners = people.filter(
-    (person) => person.highRiskFiles.length > 0 && person.lastActiveAt && isStale(person.lastActiveAt)
-  );
+  const quiet = quietOwners(people);
   const hasActivityDates = people.some((person) => person.lastActiveAt);
   // `people` is sorted by high-risk files first, so the biggest owner isn't
   // necessarily owners[0]; bars are scaled to whoever owns the most.
@@ -197,11 +195,11 @@ export default function OverviewTab() {
           </p>
           {!hasActivityDates ? (
             <p className="text-muted">This dataset has no commit dates.</p>
-          ) : quietOwners.length === 0 ? (
+          ) : quiet.length === 0 ? (
             <p className="text-muted">Everyone who owns a high-risk file has committed in the last year.</p>
           ) : (
             <ul className="link-list">
-              {quietOwners.slice(0, LIST_LENGTH).map((person) => (
+              {quiet.slice(0, LIST_LENGTH).map((person) => (
                 <li key={person.name} className="quiet-row">
                   <Link to={personPath(repoId, person.name)} className="person-chip link-list__name">
                     <Avatar name={person.name} />

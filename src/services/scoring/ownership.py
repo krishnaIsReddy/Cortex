@@ -117,8 +117,18 @@ class _AuthorTotals:
     last_commit_at: datetime.datetime | None = None
 
 
+def resolve_display_names(contributions: list[Contribution]) -> dict[str, str]:
+    """One display name per email, the one used for the most lines."""
+    lines_by_email_and_name: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+    for row in contributions:
+        lines_by_email_and_name[row.author_email.lower()][row.author_name] += row.lines_added
+    return {email: max(names, key=names.get) for email, names in lines_by_email_and_name.items()}
+
+
 def score_files(
-    contributions: list[Contribution], half_life_days: float = HALF_LIFE_DAYS
+    contributions: list[Contribution],
+    half_life_days: float = HALF_LIFE_DAYS,
+    display_names: dict[str, str] | None = None,
 ) -> list[FileOwnership]:
     """Compute ownership and risk for every file, riskiest first.
 
@@ -140,10 +150,6 @@ def score_files(
         lambda: defaultdict(_AuthorTotals)
     )
 
-    # An email can appear with several names (e.g. "haradeep1" and
-    # "Haradeep Puneti"). Show the name used for the most lines.
-    lines_by_email_and_name: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-
     for row in rows:
         email = row.author_email.lower()
         totals = totals_by_file[normalize_path(row.file_path)][email]
@@ -154,11 +160,8 @@ def score_files(
         totals.commit_count += 1
         if totals.last_commit_at is None or row.committed_at > totals.last_commit_at:
             totals.last_commit_at = row.committed_at
-        lines_by_email_and_name[email][row.author_name] += row.lines_added
 
-    display_name = {
-        email: max(names, key=names.get) for email, names in lines_by_email_and_name.items()
-    }
+    display_name = display_names or resolve_display_names(rows)
 
     results = []
     for path, totals_by_email in totals_by_file.items():

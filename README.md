@@ -71,13 +71,25 @@ cd Cortex
 python -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
-uvicorn src.api.main:app --reload
+uvicorn src.main:app --reload
 
 # Frontend
 cd src/frontend
 npm install
 npm run dev
 ```
+
+## PDF export
+
+"Export PDF" in a repo's header downloads a printable risk report. The backend
+prints the frontend's report page (`/repos/<id>/report`) with headless Chromium,
+so:
+
+- The frontend must be running at `FRONTEND_URL` (default `http://localhost:5173`).
+- A Chromium-based browser is needed on the server. Chrome or Edge is used if
+  installed; otherwise run `python -m playwright install chromium` once.
+- Without one, `GET /api/repos/<id>/report.pdf` returns 503 and the button
+  falls back to the browser's print dialog ("Save as PDF"), using the same page.
 
 ## Development Guidelines
 

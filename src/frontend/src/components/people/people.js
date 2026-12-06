@@ -1,6 +1,7 @@
 // Builds the People tab's data from the risk report: one entry per author,
 // worked out from every file's author list. Pure functions, no fetching, so
 // the People tab needs no extra backend endpoint.
+import { isStale } from "../dashboard/format.js";
 import { getRiskLevel } from "../dashboard/riskLevels.js";
 
 // Returns one entry per author, most exposed first:
@@ -83,4 +84,13 @@ export function busFactor(files, people) {
     names.push(person.name);
   }
   return { count: files.length === 0 ? 0 : names.length, names };
+}
+
+// Main owners of high-risk files who haven't committed anywhere in over a
+// year (see STALE_AFTER_DAYS): the knowledge most likely to be already gone.
+// Keeps the order of `people` (most exposed first).
+export function quietOwners(people) {
+  return people.filter(
+    (person) => person.highRiskFiles.length > 0 && person.lastActiveAt && isStale(person.lastActiveAt)
+  );
 }

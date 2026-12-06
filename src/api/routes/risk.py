@@ -3,7 +3,9 @@
   GET    /api/repos                          -> list of ingested repos
   GET    /api/repos/overview                 -> portfolio risk rows (?ids=...)
   GET    /api/repos/{repo_id}/risk-report    -> repo details + per-file risk
+  GET    /api/repos/{repo_id}/modules        -> per-directory risk, riskiest 
   GET    /api/repos/{repo_id}/file-detail    -> one file's authors + commits (?path=...)
+  GET    /api/repos/{repo_id}/report.pdf     -> the printable risk report as a PDF
   DELETE /api/repos/{repo_id}                -> remove a repo (signed-in users only)
 
 Ingesting a repo is still POST /repos (see repos.py).
@@ -13,16 +15,19 @@ ingested so far. Before private repos are supported, they must check that the
 user has access to the repo.
 """
 
+import datetime
+import re
 import uuid
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.api.deps.auth import get_current_user
 from src.api.schemas.risk import (
     FileCommitOut,
     FileDetail,
+    ModuleReport,
     RepoDetails,
     RepoRiskOverview,
     RepoSummary,
@@ -44,6 +49,8 @@ from src.db.repositories.trend_repository import (
     get_monthly_last_changes,
 )
 from src.db.session import get_db
+from src.services.report.pdf import PdfRenderFailed, PdfRendererUnavailable, render_report_pdf
+from src.services.scoring.modules import score_modules
 from src.services.scoring.overview import build_overview_metrics
 from src.services.scoring.ownership import HALF_LIFE_DAYS, normalize_path, score_files
 from src.services.scoring.trend import score_trend
@@ -58,6 +65,16 @@ def repo_display_name(url: str) -> str:
     """Turn "https://github.com/owner/repo(.git)" into "owner/repo"."""
     path = url.rstrip("/").removesuffix(".git")
     return "/".join(path.split("/")[-2:])
+
+
+def report_filename(repo_name: str, today: datetime.date | None = None) -> str:
+    """e.g. "cortex-tartley-colorama-risk-report-2026-11-29.pdf".
+
+    Keep in sync with reportFileName() in the frontend's reportData.js.
+    """
+    slug = re.sub(r"[^a-z0-9]+", "-", repo_name.lower()).strip("-")
+    today = today or datetime.datetime.now(datetime.timezone.utc).date()
+    return f"cortex-{slug}-risk-report-{today.isoformat()}.pdf"
 
 
 def to_summary(repo: Repo) -> RepoSummary:
@@ -179,6 +196,25 @@ async def get_risk_report(repo_id: uuid.UUID, db: AsyncSession = Depends(get_db)
     )
 
 
+@router.get("/{repo_id}/modules", response_model=ModuleReport)
+async def get_module_report(repo_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> ModuleReport:
+    """Score every directory in the repo as one unit, riskiest first.
+
+    This is not a summary of the per-file scores: the contributions are pooled
+    across each directory and scored once, so a module owned by one person
+    reads as risky even when no single file does. See services/scoring/modules.
+    """
+    repo = await get_repo(db, repo_id)
+    if repo is None:
+        raise HTTPException(status_code=404, detail="Repository not found")
+
+    return ModuleReport(
+        repo=to_summary(repo),
+        half_life_days=HALF_LIFE_DAYS,
+        modules=[asdict(module) for module in score_modules(await get_contributions(db, repo_id))],
+    )
+
+
 @router.get("/{repo_id}/file-detail", response_model=FileDetail)
 async def get_file_detail(
     repo_id: uuid.UUID,
@@ -222,6 +258,42 @@ async def get_file_detail(
             )
             for commit in history
         ],
+    )
+
+
+@router.get(
+    "/{repo_id}/report.pdf",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def get_report_pdf(repo_id: uuid.UUID, db: AsyncSession = Depends(get_db)) -> Response:
+    """Download the repo's printable risk report as a PDF.
+
+    Headless Chromium prints the frontend's report page (see
+    src/services/report/pdf.py), so the frontend must be reachable at
+    FRONTEND_URL. 503 means PDF export isn't set up on this server (Playwright
+    or Chromium missing); the frontend then falls back to the browser's print
+    dialog.
+    """
+    repo = await get_repo(db, repo_id)
+    if repo is None:
+        raise HTTPException(status_code=404, detail="Repository not found")
+
+    name = repo_display_name(repo.url)
+    try:
+        pdf = await render_report_pdf(repo_id, name)
+    except PdfRendererUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="PDF export isn't set up on this server. Run `python -m playwright install chromium`.",
+        ) from exc
+    except PdfRenderFailed as exc:
+        raise HTTPException(status_code=502, detail=f"Could not render the PDF: {exc}") from exc
+
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{report_filename(name)}"'},
     )
 
 

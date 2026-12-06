@@ -111,6 +111,30 @@ export async function getRiskReport(repoId) {
   return { repo: { ...report.repo }, halfLifeDays: SAMPLE_HALF_LIFE_DAYS, files: [...report.files] };
 }
 
+
+// Returns a Promise of a repo's module report: { repo, halfLifeDays, modules }.
+// Each module is one directory scored as a single unit, riskiest first:
+//   [{ path, riskScore, topAuthor, topAuthorShare, fileCount, lastChangedAt, authors }]
+// This is not a summary of the file scores: the backend pools every
+// contribution under a directory and scores it once, so a module one person
+// wrote reads as risky even when no single file in it does.
+//
+// Sample datasets have no per-commit history to pool, so they report no
+// modules and the Folders tab falls back to summarizing their files.
+export async function getModuleReport(repoId) {
+  if (isLiveRepoId(repoId)) {
+    return fetchJson(`/api/repos/${repoId}/modules`);
+  }
+
+  await new Promise((resolve) => setTimeout(resolve, MOCK_DELAY_MS));
+
+  if (!sampleReports[repoId]) {
+    throw new Error(`No risk report found for repository "${repoId}".`);
+  }
+  return { halfLifeDays: SAMPLE_HALF_LIFE_DAYS, modules: [] };
+}
+
+
 // Returns a Promise of one file's drill-down: the file's risk fields (as in
 // the report) plus { halfLifeDays, commitCount, commits }. `commits` holds the
 // newest commits that changed the file:
@@ -128,6 +152,20 @@ export async function getFileDetail(repoId, path) {
     throw new Error(`No file "${path}" in repository "${repoId}".`);
   }
   return { ...file, halfLifeDays: SAMPLE_HALF_LIFE_DAYS, commitCount: null, commits: [] };
+}
+
+// Asks the backend for a 2-3 sentence explanation of why a live repo's file
+// has its risk score. Returns a Promise of { text, authors, source, reason }:
+//   text    - refers to authors by label, e.g. "Author A wrote 92%..."
+//   authors - the real name behind each label: [{ label, name }]
+//   source  - "ai" (written by Gemini) or "template" (plain summary of the numbers)
+//   reason  - why the template was used: "not_configured", "misconfigured",
+//            "rate_limited", "failed" or "invalid_output"; null for AI summaries
+// Only for live repos: sample data isn't stored on the backend.
+export function summarizeFile(repoId, path) {
+  return fetchJson(`/api/repos/${repoId}/file-summary?path=${encodeURIComponent(path)}`, {
+    method: "POST",
+  });
 }
 
 // Returns a Promise of a repo's risk history, oldest month first:
