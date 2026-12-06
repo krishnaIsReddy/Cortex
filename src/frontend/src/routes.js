@@ -12,6 +12,8 @@
 //   /repos/<id>/people/<name>          -> one person's files
 //   /repos/<id>/coupling               -> files that change together
 //   /repos/<id>/history                -> risk over time
+//   /repos/<id>/report                 -> printable risk report (?print=1 opens
+//                                         the print dialog; ?pdf=1 is the server's view)
 //
 // Note: the backend's POST /repos is proxied by exact match in vite.config.js,
 // so these page URLs don't collide with it.
@@ -51,4 +53,9 @@ export function personPath(repoId, name) {
 export function folderPath(repoId, dir = "") {
   const base = repoPath(repoId, "folders");
   return dir ? `${base}?${new URLSearchParams({ path: dir })}` : base;
+}
+
+// e.g. reportPath("abc") -> "/repos/abc/report" (the printable report page)
+export function reportPath(repoId) {
+  return repoPath(repoId, "report");
 }

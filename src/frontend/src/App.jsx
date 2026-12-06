@@ -1,10 +1,13 @@
-// Root component: the sidebar, plus one route per page (see routes.js).
+// Root component: one route per page (see routes.js). Every page sits in the
+// app shell (sidebar + main column) except the printable report, which is a
+// bare paper-styled page of its own.
 // Owns the app-wide data every page shares: the signed-in user and the list
 // of analyzed repos, and the actions that change that list (analyze, remove).
 import { useState } from "react";
-import { Navigate, Route, Routes, useNavigate } from "react-router";
+import { Navigate, Outlet, Route, Routes, useNavigate } from "react-router";
 import Sidebar from "./components/layout/Sidebar.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
+import ReportPage from "./pages/ReportPage.jsx";
 import RepositoriesPage from "./pages/RepositoriesPage.jsx";
 import ScoringPage from "./pages/ScoringPage.jsx";
 import CouplingTab from "./pages/repo/CouplingTab.jsx";
@@ -85,7 +88,7 @@ export default function App() {
   // Only live repos can be removed, and only by a signed-in user.
   const canRemove = (repoId) => Boolean(user) && isLiveRepoId(repoId);
 
-  return (
+  const shell = (
     <div className="app">
       <Sidebar
         user={user}
@@ -96,52 +99,60 @@ export default function App() {
         liveError={liveError}
         summary={repoSummary}
       />
-
       <main className="app__main">
-        <Routes>
-          {/* Multi-repo landing: compare risk across analyzed repositories. */}
-          <Route path="/" element={<Navigate to={REPOSITORIES_PATH} replace />} />
-          <Route
-            path={REPOSITORIES_PATH}
-            element={
-              <RepositoriesPage
-                user={user}
-                userLoading={userLoading}
-                liveRepos={liveRepos}
-                liveLoading={liveLoading}
-                liveError={liveError}
-                onConnected={handleRepoConnected}
-                onRemove={handleRemoveRepo}
-                canRemove={canRemove}
-              />
-            }
-          />
-          <Route path={SCORING_PATH} element={<ScoringPage />} />
-
-          <Route
-            path="/repos/:repoId"
-            element={
-              <RepoRoute
-                analysisCount={analysisCount}
-                onRemove={handleRemoveRepo}
-                canRemove={canRemove}
-                onSummary={setRepoSummary}
-              />
-            }
-          >
-            <Route index element={<OverviewTab />} />
-            <Route path="files" element={<FilesTab />} />
-            <Route path="files/*" element={<FileTab />} />
-            <Route path="folders" element={<FoldersTab />} />
-            <Route path="people" element={<PeopleTab />} />
-            <Route path="people/:name" element={<PersonTab />} />
-            <Route path="coupling" element={<CouplingTab />} />
-            <Route path="history" element={<HistoryTab />} />
-          </Route>
-
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+        <Outlet />
       </main>
     </div>
+  );
+
+  return (
+    <Routes>
+      {/* Printable report: outside the shell, no sidebar (see ReportPage.jsx). */}
+      <Route path="/repos/:repoId/report" element={<ReportPage />} />
+
+      <Route element={shell}>
+        {/* Multi-repo landing: compare risk across analyzed repositories. */}
+        <Route path="/" element={<Navigate to={REPOSITORIES_PATH} replace />} />
+        <Route
+          path={REPOSITORIES_PATH}
+          element={
+            <RepositoriesPage
+              user={user}
+              userLoading={userLoading}
+              liveRepos={liveRepos}
+              liveLoading={liveLoading}
+              liveError={liveError}
+              onConnected={handleRepoConnected}
+              onRemove={handleRemoveRepo}
+              canRemove={canRemove}
+            />
+          }
+        />
+        <Route path={SCORING_PATH} element={<ScoringPage />} />
+
+        <Route
+          path="/repos/:repoId"
+          element={
+            <RepoRoute
+              analysisCount={analysisCount}
+              onRemove={handleRemoveRepo}
+              canRemove={canRemove}
+              onSummary={setRepoSummary}
+            />
+          }
+        >
+          <Route index element={<OverviewTab />} />
+          <Route path="files" element={<FilesTab />} />
+          <Route path="files/*" element={<FileTab />} />
+          <Route path="folders" element={<FoldersTab />} />
+          <Route path="people" element={<PeopleTab />} />
+          <Route path="people/:name" element={<PersonTab />} />
+          <Route path="coupling" element={<CouplingTab />} />
+          <Route path="history" element={<HistoryTab />} />
+        </Route>
+
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
   );
 }
