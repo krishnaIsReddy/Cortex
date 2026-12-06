@@ -100,8 +100,75 @@ async def test_re_ingest_does_not_duplicate(db_session, monkeypatch):
         lambda url: fixture_path,
     )
 
-    await ingest_repo("https://github.com/test/fake-repo", db_session)
-    await ingest_repo("https://github.com/test/fake-repo", db_session)
+    first = await ingest_repo("https://github.com/test/fake-repo", db_session)
+    second = await ingest_repo("https://github.com/test/fake-repo", db_session)
 
     result = await db_session.execute(text("SELECT COUNT(*) FROM commits"))
     assert result.scalar() == 1, "Re-ingest should not duplicate commits"
+    # File changes used to be inserted again on every run.
+    result = await db_session.execute(text("SELECT COUNT(*) FROM file_changes"))
+    assert result.scalar() == 1, "Re-ingest should not duplicate file changes"
+    assert (first.new_commits, second.new_commits) == (1, 0)
+
+
+def _git(repo_path, *args):
+    env = {**os.environ, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@test.com",
+           "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@test.com"}
+    subprocess.run(["git", *args], cwd=repo_path, check=True, capture_output=True, env=env)
+
+
+def _add_commit(repo_path, filename, message):
+    with open(os.path.join(repo_path, filename), "a") as f:
+        f.write(message + "\n")
+    _git(repo_path, "add", ".")
+    _git(repo_path, "commit", "-m", message)
+
+
+@pytest.mark.asyncio
+async def test_re_ingest_picks_up_new_commits(db_session, monkeypatch):
+    """End to end through the real bare clone: a commit made after the first
+    analysis is fetched and stored on the next one, with only its changes."""
+    from src.services.ingestion import clone
+
+    tmp = tempfile.mkdtemp()
+    source = _create_fixture_repo(tmp)
+    # Clone into the temp folder instead of the project's repos/ folder.
+    monkeypatch.setattr(
+        "src.services.ingestion.service.clone_or_pull",
+        lambda url: clone.clone_or_pull(url, base_dir=os.path.join(tmp, "repos")),
+    )
+
+    first = await ingest_repo(source, db_session)
+    _add_commit(source, "file.txt", "second commit")
+    _add_commit(source, "other.txt", "third commit")
+    second = await ingest_repo(source, db_session)
+
+    assert (first.new_commits, second.new_commits) == (1, 2)
+    result = await db_session.execute(text("SELECT COUNT(*) FROM commits"))
+    assert result.scalar() == 3
+    result = await db_session.execute(
+        text("SELECT file_path, COUNT(*) FROM file_changes GROUP BY file_path ORDER BY file_path")
+    )
+    assert [tuple(row) for row in result] == [("file.txt", 2), ("other.txt", 1)]
+
+
+@pytest.mark.asyncio
+async def test_large_inserts_are_split_into_batches(db_session, monkeypatch):
+    """asyncpg allows 32,767 values per statement; big repos need several inserts.
+    A tiny limit here forces many batches on a small repo."""
+    from src.db.repositories import repo_repository
+
+    tmp = tempfile.mkdtemp()
+    source = _create_fixture_repo(tmp)
+    for i in range(12):
+        _add_commit(source, f"file{i % 3}.txt", f"commit {i}")
+    monkeypatch.setattr("src.services.ingestion.service.clone_or_pull", lambda url: source)
+    monkeypatch.setattr(repo_repository, "MAX_QUERY_VALUES", 20)  # 2 commits or 2 changes per insert
+
+    result = await ingest_repo("https://github.com/test/batched", db_session)
+
+    assert result.new_commits == 13
+    commits = await db_session.execute(text("SELECT COUNT(*) FROM commits"))
+    changes = await db_session.execute(text("SELECT COUNT(*) FROM file_changes"))
+    assert (commits.scalar(), changes.scalar()) == (13, 13)
+
