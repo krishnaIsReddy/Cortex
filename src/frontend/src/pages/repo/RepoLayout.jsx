@@ -74,7 +74,7 @@ function RepoLayout({ repoId, onRemove, onSummary }) {
   return (
     <div className="repo-page">
       {repo ? (
-        <RepoHeader repo={repo} fileCount={files.length} onRemove={onRemove} />
+        <RepoHeader repo={repo} repoId={repoId} fileCount={files.length} onRemove={onRemove} />
       ) : (
         <div className="repo-header-skeleton" aria-busy="true" aria-label="Loading repository" />
       )}

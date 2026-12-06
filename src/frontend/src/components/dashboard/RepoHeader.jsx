@@ -1,7 +1,9 @@
 // Shows which repository is open and the scope of the analysis (branch,
 // when it ran, how much history was included).
+import { useState } from "react";
 import { pluralize } from "./format.js";
 import Icon from "../layout/Icon.jsx";
+import { exportReportPdf } from "../../services/reportExport.js";
 
 // Formats an ISO timestamp for the viewer's locale, e.g. "Oct 7, 2026, 11:30 AM".
 function formatDateTime(isoString) {
@@ -12,7 +14,7 @@ function formatDateTime(isoString) {
 }
 
 // `onRemove` is optional: when given, a "Remove" button is shown.
-export default function RepoHeader({ repo, fileCount, onRemove }) {
+export default function RepoHeader({ repo, repoId, fileCount, onRemove }) {
   // "tartley/colorama" -> owner "tartley", name "colorama".
   const slash = repo.name.indexOf("/");
   const owner = slash === -1 ? null : repo.name.slice(0, slash);
@@ -28,6 +30,7 @@ export default function RepoHeader({ repo, fileCount, onRemove }) {
         {repo.isSample && <span className="repo-header__tag">Sample data</span>}
 
         <div className="repo-header__actions">
+          <ExportPdfButton repoId={repoId} repoName={repo.name} />
           {repo.url && (
             <a className="button button--small button--icon" href={repo.url} target="_blank" rel="noreferrer">
               <Icon name="external" size={14} />
@@ -60,5 +63,33 @@ export default function RepoHeader({ repo, fileCount, onRemove }) {
         <li>{pluralize(fileCount, "file")}</li>
       </ul>
     </div>
+  );
+}
+
+// Downloads the repo's risk report as a PDF (or opens the print view when the
+// server can't make one; see services/reportExport.js).
+function ExportPdfButton({ repoId, repoName }) {
+  const [working, setWorking] = useState(false);
+
+  const handleClick = async () => {
+    setWorking(true);
+    try {
+      await exportReportPdf(repoId, repoName);
+    } finally {
+      setWorking(false);
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      className="button button--small button--icon"
+      onClick={handleClick}
+      disabled={working}
+      aria-busy={working}
+    >
+      <Icon name="download" size={14} />
+      {working ? "Preparing PDF…" : "Export PDF"}
+    </button>
   );
 }
