@@ -23,7 +23,11 @@ async def _fake_ingest(url: str, db):
     from types import SimpleNamespace
     import uuid
 
-    return SimpleNamespace(id=uuid.UUID("11111111-1111-1111-1111-111111111111"))
+    # Same shape as ingestion.service.IngestResult
+    return SimpleNamespace(
+        repo=SimpleNamespace(id=uuid.UUID("11111111-1111-1111-1111-111111111111")),
+        new_commits=1,
+    )
 
 
 async def _fake_coupling_job(repo_id, max_commits=None, since=None) -> None:
@@ -64,6 +68,7 @@ def test_post_repos_works_without_login(monkeypatch):
         "status": "ingested",
         "url": "https://github.com/octocat/hello-world",
         "repoId": "11111111-1111-1111-1111-111111111111",
+        "newCommits": 1,
         "couplingStatus": "pending",
     }
 
@@ -127,6 +132,7 @@ def test_post_repos_accepts_logged_in_user(monkeypatch):
         "status": "ingested",
         "url": "https://github.com/octocat/hello-world",
         "repoId": "11111111-1111-1111-1111-111111111111",
+        "newCommits": 1,
         "couplingStatus": "pending",
     }
 

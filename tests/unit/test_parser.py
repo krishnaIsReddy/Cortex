@@ -100,3 +100,23 @@ class TestParseCommits:
             commits = parse_commits(repo_path)
             for commit in commits:
                 assert len(commit["sha"]) == 40
+
+
+class TestSkipStoredCommits:
+    """Re-analysis passes the hashes already stored, so only new commits are read."""
+
+    def test_skipped_commits_are_left_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_path = _create_fixture_repo(tmp)
+            first, second = parse_commits(repo_path)
+
+            commits = parse_commits(repo_path, skip_hashes={first["sha"]})
+
+            assert [c["sha"] for c in commits] == [second["sha"]]
+
+    def test_everything_stored_gives_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_path = _create_fixture_repo(tmp)
+            all_hashes = {c["sha"] for c in parse_commits(repo_path)}
+
+            assert parse_commits(repo_path, skip_hashes=all_hashes) == []

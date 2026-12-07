@@ -37,19 +37,36 @@ async def get_or_create_repo(
     return repo
 
 
+# asyncpg allows at most 32,767 values per statement, so big inserts are
+# split into batches. A large repo's first analysis can insert tens of
+# thousands of commits and file changes, which would otherwise fail.
+MAX_QUERY_VALUES = 32_767
+
+
+def _batches(rows: list[dict]):
+    """Split rows so each insert stays under MAX_QUERY_VALUES."""
+    if not rows:
+        return
+    size = max(1, MAX_QUERY_VALUES // len(rows[0]))
+    for start in range(0, len(rows), size):
+        yield rows[start:start + size]
+
+
+async def get_commit_shas(db: AsyncSession, repo_id: uuid.UUID) -> set[str]:
+    """SHAs of the commits already stored for this repo."""
+    result = await db.execute(select(Commit.sha).where(Commit.repo_id == repo_id))
+    return set(result.scalars())
+
+
 async def bulk_insert_commits(
     db: AsyncSession, repo_id: uuid.UUID, commit_dicts: list[dict]
 ) -> dict[str, uuid.UUID]:
-    """Insert new commits, skip duplicates, and return a sha→id mapping.
+    """Insert commits and return a sha→id mapping of the ones actually inserted.
 
-    Uses ON CONFLICT DO NOTHING on (repo_id, sha) so re-ingesting the
-    same repo does not create duplicate rows.  After the insert, queries
-    for all commit IDs belonging to this repo so callers get the correct
-    ID for every sha — whether it was just inserted or already existed.
+    Uses ON CONFLICT DO NOTHING on (repo_id, sha), so commits that are already
+    stored are skipped and left out of the mapping. Callers use the mapping to
+    add file changes for new commits only.
     """
-    if not commit_dicts:
-        return {}
-
     rows = [
         {
             "id": uuid.uuid4(),
@@ -65,31 +82,28 @@ async def bulk_insert_commits(
         for c in commit_dicts
     ]
 
-    stmt = pg_insert(Commit).values(rows).on_conflict_do_nothing(
-        index_elements=["repo_id", "sha"]
-    )
-    await db.execute(stmt)
+    inserted: dict[str, uuid.UUID] = {}
+    for batch in _batches(rows):
+        result = await db.execute(
+            pg_insert(Commit)
+            .values(batch)
+            .on_conflict_do_nothing(index_elements=["repo_id", "sha"])
+            .returning(Commit.sha, Commit.id)
+        )
+        inserted.update({row.sha: row.id for row in result})
+    return inserted
 
-    # Build sha→id map from whatever is in the DB (inserted + pre-existing)
-    result = await db.execute(
-        select(Commit.sha, Commit.id).where(Commit.repo_id == repo_id)
-    )
-    return {row.sha: row.id for row in result}
 
+async def bulk_insert_file_changes(db: AsyncSession, change_dicts: list[dict]) -> None:
+    """Insert file changes, each with its "commit_id", in batches.
 
-async def bulk_insert_file_changes(
-    db: AsyncSession,
-    commit_id: uuid.UUID,
-    change_dicts: list[dict],
-) -> None:
-    """Insert file changes for a single commit in bulk."""
-    if not change_dicts:
-        return
-
+    A file change that's already stored (same commit, path and change type) is
+    skipped, so inserting the same changes again can't duplicate them.
+    """
     rows = [
         {
             "id": uuid.uuid4(),
-            "commit_id": commit_id,
+            "commit_id": fc["commit_id"],
             "file_path": fc["file_path"],
             "old_path": fc.get("old_path"),
             "change_type": fc["change_type"],
@@ -99,8 +113,12 @@ async def bulk_insert_file_changes(
         for fc in change_dicts
     ]
 
-    stmt = pg_insert(FileChange).values(rows).on_conflict_do_nothing()
-    await db.execute(stmt)
+    for batch in _batches(rows):
+        await db.execute(
+            pg_insert(FileChange)
+            .values(batch)
+            .on_conflict_do_nothing(constraint="uq_file_changes_commit_path_type")
+        )
 
 
 async def update_last_synced(db: AsyncSession, repo_id: uuid.UUID) -> None:

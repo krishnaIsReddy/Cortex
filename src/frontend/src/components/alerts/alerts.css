@@ -1,0 +1,152 @@
+/* Slack alerts: the Alerts tab's layout (pages/repo/AlertsTab.jsx), the
+   channel list (SlackChannelList.jsx) and the add form (AddSlackChannelForm.jsx).
+   Matches the "analyze a repository" form (components/auth/auth.css). */
+
+.alerts-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.alerts-tab__error {
+  color: var(--color-error);
+}
+
+/* Subscribed channels */
+.alert-channels {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  list-style: none;
+}
+
+.alert-channels__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+}
+
+.alert-channels__item + .alert-channels__item {
+  border-top: 1px solid var(--color-border);
+}
+
+.alert-channels__info {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* Masked webhook URLs are long; let them wrap instead of widening the page. */
+.alert-channels__webhook {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.alert-channels__meta {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.alert-channels__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.alert-channels__status {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+/* A channel whose messages aren't getting through: the text says so too,
+   so the warning doesn't rely on color. */
+.alert-channels__status--failing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid var(--color-error);
+  border-radius: var(--radius);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+.alert-channels__status--failing strong {
+  color: var(--color-error);
+}
+
+/* ---- Add a channel ---- */
+.alert-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.alert-form__title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.alert-form__hint {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.alert-form__hint a {
+  color: var(--color-accent);
+}
+
+.alert-form__field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-weight: 500;
+}
+
+.alert-form__field input {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 400;
+}
+
+.alert-form__field input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.alert-form__submit {
+  width: fit-content;
+}
+
+.alerts-tab .button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.alert-form__status {
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+/* Hide the empty status line so it doesn't add a gap. */
+.alert-form__status:empty {
+  display: none;
+}

@@ -166,6 +166,14 @@ function SectionCount({ tab, counts }) {
       </span>
     );
   }
+  if (tab.segment === "alerts" && counts.alerts) {
+    return (
+      <span className="sidebar__count risk--high" title={`${counts.alerts} Slack channels not delivering`}>
+        {counts.alerts}
+        <span className="visually-hidden"> Slack channels not delivering</span>
+      </span>
+    );
+  }
   const value = counts[tab.segment];
   if (value === undefined) return null;
   return <span className="sidebar__count">{value}</span>;

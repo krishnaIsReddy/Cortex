@@ -17,9 +17,14 @@ def clone_or_pull(repo_url: str, base_dir: str = "repos/") -> str:
     dest = Path(base_dir) / repo_name
 
     if dest.exists():
-        # Repo was already cloned — just fetch latest changes
+        # Repo was already cloned — just fetch latest changes.
+        # A bare clone has no fetch rule (remote.origin.fetch is empty), so a
+        # plain `git fetch` downloads new commits but never moves its branches,
+        # and the parser (which reads HEAD) would keep seeing the old history.
+        # The explicit rule updates every local branch to match the remote;
+        # "+" allows force-pushed history, --prune drops deleted branches.
         subprocess.run(
-            ["git", "fetch", "--all"],
+            ["git", "fetch", "--prune", "origin", "+refs/heads/*:refs/heads/*"],
             cwd=str(dest),
             check=True,
             capture_output=True,

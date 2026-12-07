@@ -8,14 +8,20 @@ def _normalize_path(path: str | None) -> str | None:
     return path.replace("\\", "/")
 
 
-def parse_commits(local_repo_path: str) -> list[dict]:
+def parse_commits(local_repo_path: str, skip_hashes: set[str] | frozenset[str] = frozenset()) -> list[dict]:
     """Walk every commit in the repo via PyDriller and return structured dicts.
 
     Each dict contains commit metadata plus a 'files' list of per-file changes.
+    Commits in `skip_hashes` (already stored) are left out. They're skipped before
+    their changed files and line counts are read, which is where PyDriller
+    spends its time, so re-analyzing a repo costs about as much as its new commits.
     """
     results = []
 
     for commit in PDRepository(local_repo_path).traverse_commits():
+        if commit.hash in skip_hashes:
+            continue
+
         commit_data = {
             "sha": commit.hash,
             "author_name": commit.author.name,

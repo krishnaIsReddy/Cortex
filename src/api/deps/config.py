@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
     gemini_model: str = DEFAULT_MODEL
 
+    # Nightly re-analysis (src/services/scheduling/): fetches every repo's new
+    # commits and sends Slack digests, so nobody has to click Analyze.
+    reanalyze_enabled: bool = True
+    reanalyze_schedule: str = "0 3 * * *"  # cron, in UTC: every day at 03:00
+
     @property
     def github_private_key(self) -> str:
         if not self.github_app_private_key_b64:

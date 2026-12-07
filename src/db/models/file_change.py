@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import ForeignKey, Index, Integer, String
+from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -11,6 +11,12 @@ class FileChange(Base):
     __tablename__ = "file_changes"
     __table_args__ = (
         Index("ix_file_changes_commit_file", "commit_id", "file_path"),
+        # One row per change: re-analyzing a repo must not add the same change
+        # again. change_type is included because one commit can legitimately
+        # list a path twice (e.g. a.py deleted, and c.py renamed to a.py).
+        UniqueConstraint(
+            "commit_id", "file_path", "change_type", name="uq_file_changes_commit_path_type"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
