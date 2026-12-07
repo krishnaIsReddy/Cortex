@@ -91,6 +91,15 @@ so:
 - Without one, `GET /api/repos/<id>/report.pdf` returns 503 and the button
   falls back to the browser's print dialog ("Save as PDF"), using the same page.
 
+## Slack integration
+
+Slack channels can be connected to ingested repos under the "Alerts" tab in the sidebar. This will send digests containing newly high-risk files into the designated Slack channel when the repo is re-analyzed, which happens nightly at 3:00 AM UTC (10:00 PM EST) or at will by an authorized user. Only the user who has created the channel connection can remove it.
+
+How to set up:
+1. [In Slack, create an incoming webhook for a test channel](https://api.slack.com/messaging/webhooks) (one Slack app per workspace is enough).
+2. Sign in, open a repo's **Alerts** tab, and connect the channel by inputting the webhook and the channel's name. The "now watching" summary should arrive with the new connection.
+3. Send a test message to verify Cortex can communicate with the webhook.
+
 ## Development Guidelines
 
 - **Branch naming**: `feature/<issue-short-name>` (e.g. `feature/github-oauth`, `feature/history-ingestion`)
